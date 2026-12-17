@@ -16,6 +16,20 @@ export function wanted(choice = 'system') {
 
 const undo = [];
 
+// Inside verbatim(): text set as it is, never translated (what people typed: a list's, a column's, a task's name).
+let plain = 0;
+const translated = value => plain ? value : tr(value);
+
+/** `run()`, with what it sets on widgets left as it is; its result. Text of Ondaero's own goes through say() first. */
+export function verbatim(run) {
+    plain++;
+    try {
+        return run();
+    } finally {
+        plain--;
+    }
+}
+
 export function patched() {
     return undo.length > 0;
 }
@@ -42,7 +56,7 @@ function patchProperty(proto, prop) {
         enumerable: descriptor.enumerable,
         get: descriptor.get,
         set(value) {
-            descriptor.set.call(this, tr(value));
+            descriptor.set.call(this, translated(value));
         },
     });
     undo.push(() => setOwn(proto, prop, own));
@@ -54,7 +68,7 @@ function patchMethod(proto, method) {
         return;
     const own = Object.getOwnPropertyDescriptor(proto, method);
     proto[method] = function (value, ...rest) {
-        return original.call(this, tr(value), ...rest);
+        return original.call(this, translated(value), ...rest);
     };
     undo.push(() => setOwn(proto, method, own));
 }
@@ -63,7 +77,7 @@ function patchInit(proto, props) {
     const original = proto._init;
     const own = Object.getOwnPropertyDescriptor(proto, '_init');
     proto._init = function (params, ...rest) {
-        if (params && typeof params === 'object' && props.some(prop => typeof params[prop] === 'string')) {
+        if (!plain && params && typeof params === 'object' && props.some(prop => typeof params[prop] === 'string')) {
             params = {...params};
             for (const prop of props) {
                 if (typeof params[prop] === 'string')

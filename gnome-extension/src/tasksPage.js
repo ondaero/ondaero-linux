@@ -11,7 +11,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 
-import {deleteButton, emptyRow, emptyState, removeButton, say} from './prefsStyle.js';
+import {asTyped, deleteButton, emptyRow, emptyState, removeButton, say} from './prefsStyle.js';
 import * as Rules from './taskRules.js';
 import {TasksLink, newId} from './tasksLink.js';
 import {UndoQueue} from './undoQueue.js';
@@ -43,26 +43,26 @@ function momentName(ms) {
     return `${dayName(Rules.dayOf(date))} ${time}`;
 }
 
-/** What a row says of a task under its title, parts joined by " · ". */
+/** What a row says of a task under its title, parts joined by " · ": Ondaero's own words translated, tags and the list's name as typed. */
 function chips(state, task, {list = false} = {}) {
     const parts = [];
     if (task.due_date) {
         const late = !task.done && task.due_date < today();
-        parts.push(`${late ? 'Overdue' : 'Due'} ${dayName(task.due_date)}${task.due_time ? ` ${task.due_time}` : ''}`);
+        parts.push(say(`${late ? 'Overdue' : 'Due'} ${dayName(task.due_date)}${task.due_time ? ` ${task.due_time}` : ''}`));
     }
     if (task.remind_at_ms)
-        parts.push(`Reminder ${momentName(task.remind_at_ms)}`);
+        parts.push(say(`Reminder ${momentName(task.remind_at_ms)}`));
     if (task.remind_at_ms && task.remind_repeat)
-        parts.push(`Repeats ${task.remind_repeat}`);
+        parts.push(say(`Repeats ${task.remind_repeat}`));
     if (task.subtasks.length)
-        parts.push(`Steps ${task.subtasks.filter(s => s.done).length}/${task.subtasks.length}`);
+        parts.push(say(`Steps ${task.subtasks.filter(s => s.done).length}/${task.subtasks.length}`));
     if (task.attachments.length)
-        parts.push(`Files ${task.attachments.length}`);
+        parts.push(say(`Files ${task.attachments.length}`));
     for (const tag of task.tags)
         parts.push(`#${tag}`);
     const names = task.assignee_ids.map(id => personName(state, id)).filter(Boolean);
     if (names.length)
-        parts.push(`For ${names.join(', ')}`);
+        parts.push(say(`For ${names.join(', ')}`));
     if (list) {
         const name = state.lists.find(l => l.id === task.list_id)?.name;
         if (name)
@@ -79,7 +79,8 @@ function personName(state, id) {
 
 /** The views: My day, the week, then each list ("Space · List" when there is more than one space). */
 function viewsOf(state) {
-    const views = [['myday', 'My day'], ['week', 'Next 7 days'], ['all', 'All tasks']];
+    // Ondaero's views translated, lists' names as typed.
+    const views = [['myday', say('My day')], ['week', say('Next 7 days')], ['all', say('All tasks')]];
     const many = new Set(state.lists.map(l => l.space_id)).size > 1;
     for (const list of state.lists) {
         const space = state.spaces.find(s => s.id === list.space_id);
@@ -326,8 +327,9 @@ export function tasksPage(window, settings) {
     const taskRow = (task, showList) => {
         const state = link.state;
         const viewer = Rules.viewOnly(state, task);
-        const row = new Adw.ActionRow({title: task.title || 'Untitled', subtitle: chips(state, task, {list: showList}),
-            use_markup: false, activatable: true, subtitle_lines: 2});
+        // Its title and chips as they are: what was typed stays so, the rest is translated in chips().
+        const row = asTyped(() => new Adw.ActionRow({title: task.title || say('Untitled'),
+            subtitle: chips(state, task, {list: showList}), use_markup: false, activatable: true, subtitle_lines: 2}));
         const check = new Gtk.CheckButton({active: task.done, valign: Gtk.Align.CENTER,
             sensitive: !viewer, tooltip_text: say(task.done ? 'Not done' : 'Done')});
         check.add_css_class('selection-mode');
@@ -427,7 +429,7 @@ export function tasksPage(window, settings) {
             if (!views.some(([key]) => key === view))
                 view = 'myday';
             settingViews = true;
-            viewRow.model = Gtk.StringList.new(views.map(([, name]) => say(name)));
+            viewRow.model = Gtk.StringList.new(views.map(([, name]) => name));
             viewRow.selected = Math.max(0, views.findIndex(([key]) => key === view));
             settingViews = false;
         }
@@ -489,13 +491,15 @@ export function tasksPage(window, settings) {
             const columns = Rules.byColumn(state, list, tasks.filter(t => !t.done));
             const editable = Rules.canChangeColumns(state, list);
             columns.forEach(([column, inColumn], i) => {
-                const made = group(column.name, i === 0 ? `${list.name}${viewer ? ' · You can only view this list' : ''}` : '');
+                // The column's and the list's names as typed.
+                const made = asTyped(() => group(column.name, i === 0
+                    ? `${list.name}${viewer ? ` · ${say('You can only view this list')}` : ''}` : ''));
                 if (editable)
                     made.header_suffix = columnMenu(list, column);
                 fillRows(made, inColumn, false, 'No tasks in this column');
             });
             if (!columns.length) {
-                const open = group(list.name, viewer ? 'You can only view this list' : '');
+                const open = asTyped(() => group(list.name, viewer ? say('You can only view this list') : ''));
                 if (tasks.some(t => !t.done))
                     fillRows(open, tasks.filter(t => !t.done), false, '');
                 else
@@ -856,7 +860,7 @@ function taskEditor(window, link, id, toast, remove, onGone) {
     });
     main.add(planned);
     const lists = state().lists.filter(l => canChangeList(state(), l) || l.id === draft.list_id);
-    const listRow = new Adw.ComboRow({title: 'List', model: Gtk.StringList.new(lists.map(l => say(l.name))),
+    const listRow = new Adw.ComboRow({title: 'List', model: Gtk.StringList.new(lists.map(l => l.name)),
         selected: Math.max(0, lists.findIndex(l => l.id === (draft.list_id ?? state().lists.find(x => x.default)?.id)))});
     listRow.connect('notify::selected', () => {
         const list = lists[listRow.selected];

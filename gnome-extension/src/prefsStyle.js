@@ -7,8 +7,11 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 
-import {patched} from './ruPatch.js';
+import {patched, verbatim} from './ruPatch.js';
 import {tr} from './ruRules.js';
+
+/** Widgets made or set inside `run` keep their text as given: names people typed, never translated. */
+export const asTyped = verbatim;
 
 /** Text a GTK model, a menu or a tooltip holds (the Russian patch reaches labels only). */
 export const say = text => patched() ? tr(text) : text;
