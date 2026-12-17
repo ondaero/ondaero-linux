@@ -22,6 +22,7 @@ import {PROVIDER_ORDER, moveAmong, movePage, pageOrder, storedOrder} from './src
 import {listenForSuperV} from './src/shortcutRecorder.js';
 import * as WorldClocks from './src/worldClocks.js';
 import {tasksPage} from './src/tasksPage.js';
+import * as Style from './src/prefsStyle.js';
 import {closeAll, onClose} from './src/windowScope.js';
 
 const DAEMON = 'io.github.zickrian.isle.Daemon';
@@ -1672,8 +1673,7 @@ function worldClocksGroup(settings, window) {
             };
             tick();
             ticks.push(tick);
-            const remove = new Gtk.Button({icon_name: 'list-remove-symbolic', valign: Gtk.Align.CENTER, css_classes: ['flat'],
-                tooltip_text: 'Remove this city'});
+            const remove = Style.removeButton('Remove this city');
             remove.connect('clicked', () => WorldClocks.writeCities(shell,
                 WorldClocks.readCities(shell).map(city => city.location).filter(other => !other.equal(location))));
             row.add_suffix(remove);
@@ -2124,8 +2124,7 @@ function spinRow(settings, key, title, subtitle, min, max) {
 
 /** A small × beside a shortcut that takes it off; `onClick` does. */
 function removeButton(onClick) {
-    const button = new Gtk.Button({icon_name: 'window-close-symbolic', valign: Gtk.Align.CENTER,
-        css_classes: ['flat', 'circular'], tooltip_text: 'Remove the shortcut'});
+    const button = Style.removeButton('Remove the shortcut');
     button.update_property([Gtk.AccessibleProperty.LABEL], ['Remove the shortcut']);
     button.connect('clicked', onClick);
     return button;
@@ -2656,8 +2655,7 @@ function fillIgnoredApps(group, settings) {
             const row = new Adw.ActionRow({title: app.get_display_name()});
             if (app.get_icon())
                 row.add_prefix(new Gtk.Image({gicon: app.get_icon(), pixel_size: 24}));
-            const remove = new Gtk.Button({icon_name: 'list-remove-symbolic', valign: Gtk.Align.CENTER, css_classes: ['flat']});
-            remove.set_tooltip_text('Keep copies from this app again');
+            const remove = Style.removeButton('Keep copies from this app again');
             remove.connect('clicked', () => settings.set_strv(key, settings.get_strv(key).filter(other => other !== id)));
             row.add_suffix(remove);
             return row;
