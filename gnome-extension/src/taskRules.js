@@ -243,9 +243,22 @@ const byDue = (a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999
     (a.due_time ?? '99').localeCompare(b.due_time ?? '99') || a.created_ms - b.created_ms;
 
 /** My day: chosen for today, and pinned ones chosen earlier and not done; pinned first. */
+export function isPersonalTask(state, task) {
+    const space = spaceOf(state, task);
+    return space?.role === 'owner' && state.lists.some(l => l.space_id === space.id && l.default) &&
+        state.members.filter(m => m.space_id === space.id).length === 1;
+}
+
+export function personalDayOf(state, task) {
+    if (state.personalPlan)
+        return state.personalPlan[task.id] ?? null;
+    return !Object.hasOwn(state, 'personalPlan') || isPersonalTask(state, task) ? task.plan_day : null;
+}
+
 export function myDay(state, today, showDone = false) {
     return Object.values(state.tasks).filter(task => {
-        const chosen = task.plan_day === today || (task.pinned && !task.done && task.plan_day && task.plan_day < today);
+        const day = personalDayOf(state, task);
+        const chosen = day === today || ((!Object.hasOwn(state, 'personalPlan') || isPersonalTask(state, task)) && task.pinned && !task.done && day && day < today);
         return chosen && (showDone || !task.done);
     }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || byDue(a, b));
 }

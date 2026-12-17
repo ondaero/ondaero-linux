@@ -220,3 +220,22 @@ test('quick add goes into an explicit writable list and never crosses workspace 
     assert.deepEqual(Object.keys(R.inSpace(state, 'personal').tasks), []);
     assert.equal(state.tasks['new-task'].list_id, 'team-list');
 });
+
+test('private My day uses the authoritative snapshot and never falls back to a team date', () => {
+    const day = '2026-12-17';
+    const task = id => ({id, list_id: id, plan_day: day, title: id, done: false, pinned: false});
+    const state = R.emptyState();
+    state.spaces = [{id: 'mine', role: 'owner'}, {id: 'team', role: 'viewer'}];
+    state.members = [{space_id: 'mine', person_id: 'me'}, {space_id: 'team', person_id: 'me'},
+        {space_id: 'team', person_id: 'other'}];
+    state.lists = [{id: 'mine', space_id: 'mine', default: true}, {id: 'team', space_id: 'team'}];
+    state.tasks = {mine: task('mine'), team: task('team')};
+    const planned = () => R.myDay(state, day).map(t => t.id);
+    state.personalPlan = null;
+    assert.deepEqual(planned(), ['mine']);
+    state.personalPlan = {};
+    assert.deepEqual(planned(), []);
+    state.personalPlan = {mine: null, team: day};
+    assert.deepEqual(planned(), ['team']);
+    assert.equal(state.tasks.team.plan_day, day);
+});

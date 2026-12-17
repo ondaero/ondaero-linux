@@ -110,6 +110,8 @@ export function tasksPage(window) {
     const toast = title => window.add_toast?.(new Adw.Toast({title}));
 
     const link = new TasksLink(what => {
+        if (what === 'planning-failed')
+            toast('Could not save My day');
         if (what.startsWith('comments:')) {
             editor?.commentsChanged(what.slice('comments:'.length));
             return;
@@ -290,6 +292,11 @@ export function tasksPage(window) {
             toast('Choose a writable list before adding a task');
             return;
         }
+        if (view === 'myday' && (!Rules.isPersonalTask(link.state, task) || link.canPlan())) {
+            task.plan_day = null;
+            if (!link.plan(task.id, today(), true))
+                toast('My day is unavailable; look for the task in its list');
+        }
         link.put(task);
         add.text = '';
     };
@@ -441,16 +448,38 @@ function taskEditor(window, link, id, toast, onGone) {
         active: draft.pinned});
     pinned.connect('notify::active', () => {
         draft.pinned = pinned.active;
-        if (pinned.active && !draft.plan_day)
-            draft.plan_day = today();
+        if (pinned.active && !Rules.personalDayOf(state(), draft)) {
+            if (link.canPlan())
+                link.plan(id, today());
+            else if (Rules.isPersonalTask(state(), draft))
+                draft.plan_day = today();
+        }
         save();
     });
     main.add(pinned);
-    const planned = new Adw.SwitchRow({title: 'In My day', active: draft.plan_day === today(),
-        subtitle: draft.plan_day && draft.plan_day !== today() ? `Planned for ${dayName(draft.plan_day)}` : ''});
+    let syncingPlan = false;
+    const planned = new Adw.SwitchRow({title: 'In My day'});
+    const showPlan = () => {
+        const day = Rules.personalDayOf(state(), draft);
+        syncingPlan = true;
+        planned.active = day === today();
+        planned.subtitle = day && day !== today() ? `Planned for ${dayName(day)}` : '';
+        planned.sensitive = link.canPlan() || (!viewer && Rules.isPersonalTask(state(), draft));
+        syncingPlan = false;
+    };
+    showPlan();
     planned.connect('notify::active', () => {
-        draft.plan_day = planned.active ? today() : null;
-        save();
+        if (syncingPlan)
+            return;
+        const day = planned.active ? today() : null;
+        if (link.plan(id, day)) {
+            showPlan();
+        } else if (!viewer && Rules.isPersonalTask(state(), draft)) {
+            draft.plan_day = day;
+            save();
+        } else {
+            showPlan();
+        }
     });
     main.add(planned);
     const lists = state().lists.filter(l => canChangeList(state(), l) || l.id === draft.list_id);
@@ -822,7 +851,7 @@ function taskEditor(window, link, id, toast, onGone) {
 
     // A viewer sees everything and changes nothing; a file still opens.
     if (viewer) {
-        for (const widget of [title, done, pinned, planned, listRow, due, remind, note, tagEntry, stepEntry])
+        for (const widget of [title, done, pinned, listRow, due, remind, note, tagEntry, stepEntry])
             widget.sensitive = false;
         tagEntry.visible = false;
         stepEntry.visible = false;
@@ -852,6 +881,7 @@ function taskEditor(window, link, id, toast, onGone) {
                 showTags();
                 showSteps();
             }
+            showPlan();
             showWho();
             showFiles();
         },
