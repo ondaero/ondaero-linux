@@ -4005,10 +4005,166 @@ const LINES = new Map([
 [
 "Every year",
 "Каждый год"
+],
+[
+"Workspace",
+"Рабочее пространство"
+],
+[
+"All workspaces",
+"Все рабочие пространства"
+],
+[
+"All tasks",
+"Все задачи"
+],
+[
+"Add the task",
+"Добавить задачу"
+],
+[
+"Choose a writable list before adding a task",
+"Сначала выберите список, в который можно добавлять задачи"
+],
+[
+"Could not save My day",
+"Не удалось сохранить «Мой день»"
+],
+[
+"No list on the hub takes them",
+"На хабе нет списка, в который их можно добавить"
+],
+[
+"Waiting for hub confirmation",
+"Ждёт подтверждения хаба"
+],
+[
+"Tasks on this computer",
+"Задачи на этом компьютере"
+],
+[
+"On this computer only; after joining a hub you can move them there",
+"Только на этом компьютере; после подключения к хабу их можно перенести туда"
+],
+[
+"Tasks made before joining",
+"Задачи, созданные до подключения"
+],
+[
+"They are on this computer only until you move them to the hub",
+"Они только на этом компьютере, пока вы не перенесёте их на хаб"
+],
+[
+"Move to hub",
+"Перенести на хаб"
+],
+[
+"Inbox",
+"Входящие"
+],
+[
+"Local",
+"Локально"
+],
+[
+"Get started with Ondaero",
+"Начало работы с Ondaero"
+],
+[
+"Use this computer only",
+"Только этот компьютер"
+],
+[
+"No account required. Tasks stay on this computer; after joining a hub, Tasks offers to move them there. The island's to-dos sync with a hub once joined.",
+"Учётная запись не нужна. Задачи остаются на этом компьютере; после подключения к хабу раздел «Задачи» предложит перенести их туда. Дела острова синхронизируются с хабом после подключения."
+],
+[
+"Open tasks",
+"Открыть задачи"
+],
+[
+"Connect your own Ondaero Hub",
+"Подключить свой Ondaero Hub"
+],
+[
+"Enter a direct HTTPS address and an invite code.",
+"Введите прямой HTTPS-адрес и код приглашения."
+],
+[
+"Connect your hub",
+"Подключить хаб"
+],
+[
+"Find a hub nearby",
+"Найти хаб поблизости"
+],
+[
+"Find a hub on this network with an invite code.",
+"Найти хаб в этой сети по коду приглашения."
+],
+[
+"Find hub",
+"Найти хаб"
+],
+[
+"Sign in with Google",
+"Войти через Google"
+],
+[
+"Google sign-in is not configured yet.",
+"Вход через Google пока не настроен."
+],
+[
+"HTTPS URL or host:port",
+"HTTPS-адрес или хост:порт"
+],
+[
+"Connection",
+"Подключение"
+],
+[
+"Connect",
+"Подключить"
+],
+[
+"Back",
+"Назад"
+],
+[
+"Retry",
+"Повторить"
+],
+[
+"Enter the direct HTTPS origin, without a path.",
+"Введите прямой HTTPS-адрес без пути."
+],
+[
+"Enter the code from an existing device.",
+"Введите код с уже подключённого устройства."
+],
+[
+"Enter the address of your hub first",
+"Сначала введите адрес хаба"
+],
+[
+"Looking for the hub…",
+"Ищу хаб…"
+],
+[
+"Use a host or an HTTPS URL without a path, username, or query",
+"Укажите хост или HTTPS-адрес без пути, имени пользователя и параметров"
+],
+[
+"Something else answered there with a different certificate (a reverse proxy?): use the hub's own address and port",
+"По этому адресу ответил другой сервер с другим сертификатом (обратный прокси?): укажите собственный адрес и порт хаба"
+],
+[
+"This computer stops syncing with your other devices, and the hub's tasks kept here are deleted",
+"Компьютер перестанет синхронизироваться с другими устройствами, а сохранённые здесь задачи хаба будут удалены"
 ]
 ]);
 
-const STARTS = [["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
+const STARTS = [["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
 
 const DATE_WORDS = new Map([["AM", "AM"], ["APRIL", "АПРЕЛЬ"], ["AUGUST", "АВГУСТ"], ["Apr", "апр"], ["April", "Апрель"], ["Aug", "авг"], ["August", "Август"], ["DECEMBER", "ДЕКАБРЬ"], ["Dec", "дек"], ["December", "Декабрь"], ["FEBRUARY", "ФЕВРАЛЬ"], ["Feb", "фев"], ["February", "Февраль"], ["Fri", "Пт"], ["Friday", "Пятница"], ["JANUARY", "ЯНВАРЬ"], ["JULY", "ИЮЛЬ"], ["JUNE", "ИЮНЬ"], ["Jan", "янв"], ["January", "Январь"], ["Jul", "июл"], ["July", "Июль"], ["Jun", "июн"], ["June", "Июнь"], ["MARCH", "МАРТ"], ["MAY", "МАЙ"], ["Mar", "мар"], ["March", "Март"], ["May", "мая"], ["Mon", "Пн"], ["Monday", "Понедельник"], ["NOVEMBER", "НОЯБРЬ"], ["Nov", "ноя"], ["November", "Ноябрь"], ["OCTOBER", "ОКТЯБРЬ"], ["Oct", "окт"], ["October", "Октябрь"], ["PM", "PM"], ["SEPTEMBER", "СЕНТЯБРЬ"], ["Sat", "Сб"], ["Saturday", "Суббота"], ["Sep", "сен"], ["September", "Сентябрь"], ["Sun", "Вс"], ["Sunday", "Воскресенье"], ["Thu", "Чт"], ["Thursday", "Четверг"], ["Today", "Сегодня"], ["Tue", "Вт"], ["Tuesday", "Вторник"], ["Wed", "Ср"], ["Wednesday", "Среда"]]);
 

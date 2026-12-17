@@ -16,3 +16,14 @@ test('whole lines, known starts, parts joined by a dot and dates are Russian; th
     assert.equal(tr(''), '');
     assert.equal(tr(undefined), undefined);
 });
+
+test('the workspace, onboarding and moving lines of Tasks and Devices are Russian', () => {
+    assert.equal(tr('Workspace'), 'Рабочее пространство');
+    assert.equal(tr('All workspaces'), 'Все рабочие пространства');
+    assert.equal(tr('All tasks'), 'Все задачи');
+    assert.equal(tr('Find a hub nearby'), 'Найти хаб поблизости');
+    assert.equal(tr('Use this computer only'), 'Только этот компьютер');
+    assert.equal(tr('Tasks made before joining: 3'), 'Задачи, созданные до подключения: 3');
+    assert.equal(tr('Moved to the hub: 2'), 'Перенесено на хаб: 2');
+    assert.equal(tr('Could not save My day'), 'Не удалось сохранить «Мой день»');
+});
