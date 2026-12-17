@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// A hub's address as typed in Settings: a host, a host:port or an https:// origin, never a path, a user or a query.
+// The port left out is the hub's device TLS port (47801), also after https:// (a hub is not reached on 443 unless it
+// is told so). IPv6 is taken bare ("fd00::1") or in brackets ("[fd00::1]:4443").
+
 const dnsLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
 function ipv4(host) {
@@ -22,18 +26,31 @@ function ipv6(host) {
         groups.slice(0, embedded ? -1 : groups.length).every(group => /^[0-9a-f]{1,4}$/i.test(group));
 }
 
-/** A direct TLS origin only; the device protocol lives at /v1, not a path prefix. */
+/** {host, port} of a direct TLS origin (the device protocol lives at /v1, not under a path), or null. */
 export function parseHubEndpoint(value, tlsPort = 47801) {
-    const raw = String(value ?? '').trim();
-    const direct = raw.match(/^(https:\/\/)?(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::(\d{1,5}))?\/?$/i);
-    if (!direct)
+    const rest = String(value ?? '').trim().replace(/^https:\/\//i, '').replace(/\/$/, '');
+    if (!rest || /[/?#@\s]/.test(rest))
         return null;
-    const [, scheme, name, requestedPort] = direct;
-    const bracketed = name.startsWith('[');
-    const host = (bracketed ? name.slice(1, -1) : name).toLowerCase();
-    const valid = bracketed ? ipv6(host) : /^[\d.]+$/.test(host)
-        ? ipv4(host) : host.length <= 253 && host.replace(/\.$/, '').split('.').every(label => dnsLabel.test(label));
-    const port = requestedPort ? Number(requestedPort) : (scheme ? 443 : tlsPort);
-    return valid && port >= 1 && port <= 65535 ? {host, port} : null;
+    let host, port;
+    const bracketed = rest.match(/^\[([^\]]+)\](?::(\d{1,5}))?$/);
+    if (bracketed) {
+        [, host, port] = bracketed;
+        if (!ipv6(host.toLowerCase()))
+            return null;
+    } else if ((rest.match(/:/g) ?? []).length > 1) {
+        host = rest;
+        if (!ipv6(host.toLowerCase()))
+            return null;
+    } else {
+        const named = rest.match(/^([a-z0-9.-]+)(?::(\d{1,5}))?$/i);
+        if (!named)
+            return null;
+        [, host, port] = named;
+        const valid = /^[\d.]+$/.test(host) ? ipv4(host)
+            : host.length <= 253 && host.replace(/\.$/, '').split('.').every(label => dnsLabel.test(label));
+        if (!valid)
+            return null;
+    }
+    port = port ? Number(port) : tlsPort;
+    return port >= 1 && port <= 65535 ? {host: host.toLowerCase(), port} : null;
 }
-

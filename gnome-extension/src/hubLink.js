@@ -240,6 +240,7 @@ export const PROBLEMS = {
     notFound: 'No Ondaero Hub answered on this network',
     invalidAddress: 'Use a host or an HTTPS URL without a path, username, or query',
     notReached: 'The hub did not answer at that address',
+    otherCertificate: 'Something else answered there with a different certificate (a reverse proxy?): use the hub\'s own address and port',
     wrongCode: 'That code is wrong or has expired',
     tooManyTries: 'Too many wrong codes: wait a few minutes',
     denied: 'The other device said no',
@@ -284,8 +285,11 @@ async function joinAt(code, host, port, onCheck, name, cancellable) {
     const seen = {};
     const info = await request(soup, host, port, '', 'GET', '/v1/info', {seen, cancellable});
     const fingerprint = seen.fingerprint;
-    if (info.status !== 200 || !fingerprint || info.json?.fingerprint !== fingerprint)
+    if (info.status !== 200 || !fingerprint || !info.json?.fingerprint)
         throw new Error('notReached');
+    // An answer whose certificate is not the one the hub names: a proxy or another server in front of it.
+    if (info.json.fingerprint !== fingerprint)
+        throw new Error('otherCertificate');
     const asked = await request(soup, host, port, fingerprint, 'POST', '/v1/join', {cancellable, body: {
         proof: proof(code, fingerprint), name, kind: 'gnome', platform: platform(), app_version: appVersion(),
     }});
