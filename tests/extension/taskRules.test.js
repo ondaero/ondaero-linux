@@ -239,3 +239,17 @@ test('private My day uses the authoritative snapshot and never falls back to a t
     assert.deepEqual(planned(), ['team']);
     assert.equal(state.tasks.team.plan_day, day);
 });
+
+test('a task typed before the first welcome waits unsent with no list instead of being refused', () => {
+    const state = R.emptyState();
+    const day = '2026-12-17';
+    const task = R.newTaskForView(state, 'myday', null, ' First ', day, () => 'fresh');
+    assert.deepEqual(task, {id: 'fresh', title: 'First', done: false, list_id: null, plan_day: day, due_date: null});
+    assert.equal(R.newTaskForView(state, 'all', null, '   ', day, () => 'x'), null);
+    R.changeHere(state, task, 100);
+    assert.deepEqual(R.unsentMessages(state).map(m => m.task.id), ['fresh']);
+    // Spaces known and none writable: refused.
+    state.spaces = [{id: 'ro', role: 'viewer'}];
+    state.lists = [{id: 'l', space_id: 'ro', default: true}];
+    assert.equal(R.newTaskForView(state, 'all', null, 'No', day, () => 'y'), null);
+});

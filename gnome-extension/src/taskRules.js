@@ -292,16 +292,25 @@ export function week(state, today) {
     return days;
 }
 
-/** A list's tasks (the default list takes those with none): open ones first, pinned on top. */
-/** Creates a task only in a known writable list, with personal list preferred for global views. */
+/**
+ * A task typed into a view: in a writable list (the default one preferred for the views across lists), or null when
+ * the spaces are known and none is writable. Before the first welcome nothing is known: the task waits with no list
+ * (the hub puts it in the default one), as it always did.
+ */
 export function newTaskForView(state, view, spaceId, title, today, makeId) {
     title = title.trim();
+    if (!title)
+        return null;
+    if (state.spaces.length === 0) {
+        return {id: makeId(), title, done: false, list_id: view.startsWith('list:') ? view.slice(5) : null,
+            plan_day: view === 'myday' ? today : null, due_date: view === 'week' ? today : null};
+    }
     const writable = list => state.spaces.some(space => space.id === list.space_id &&
         ['owner', 'editor'].includes(space.role));
     const lists = state.lists.filter(list => (!spaceId || list.space_id === spaceId) && writable(list));
     const list = view.startsWith('list:') ? lists.find(item => item.id === view.slice(5))
         : lists.find(item => item.default) ?? lists[0];
-    if (!list || !title)
+    if (!list)
         return null;
     return {id: makeId(), title, done: false, list_id: list.id,
         plan_day: view === 'myday' ? today : null, due_date: view === 'week' ? today : null};
