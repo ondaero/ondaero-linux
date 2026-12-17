@@ -108,7 +108,8 @@ export default class IslePreferences extends ExtensionPreferences {
         const joinPage = () => {
             const choices = add(new Adw.PreferencesGroup({title: 'Get started with Ondaero'}));
             const local = new Adw.ActionRow({title: 'Use this computer only',
-                subtitle: 'No account required. Local tasks are not uploaded when you join a hub.'});
+                subtitle: 'No account required. Tasks stay on this computer; after joining a hub, Tasks offers to move them ' +
+                    'there. The island\'s to-dos sync with a hub once joined.'});
             const localButton = new Gtk.Button({label: 'Open tasks', valign: Gtk.Align.CENTER});
             localButton.connect('clicked', () => { window.visible_page_name = 'tasks'; });
             local.add_suffix(localButton);

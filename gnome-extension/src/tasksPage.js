@@ -136,6 +136,16 @@ export function tasksPage(window) {
         subtitle: 'Changes are kept here and sent once it is', visible: false});
     away.add_prefix(new Gtk.Image({icon_name: 'network-offline-symbolic'}));
     top.add(away);
+    // Tasks made on this computer before it joined a hub: moved there only when asked.
+    const moveRow = new Adw.ActionRow({title: 'Tasks made before joining',
+        subtitle: 'They are on this computer only until you move them to the hub', visible: false});
+    const moveButton = new Gtk.Button({label: 'Move to hub', valign: Gtk.Align.CENTER});
+    moveButton.connect('clicked', () => {
+        const moved = link.moveLocal();
+        toast(moved ? `Moved to the hub: ${moved}` : 'No list on the hub takes them');
+    });
+    moveRow.add_suffix(moveButton);
+    top.add(moveRow);
     const listButtons = new Gtk.Box({spacing: 6});
     const newList = new Gtk.Button({icon_name: 'list-add-symbolic', tooltip_text: say('New list'),
         css_classes: ['flat']});
@@ -220,8 +230,12 @@ export function tasksPage(window) {
         away.visible = link.status !== 'online';
         away.title = link.local ? 'Tasks on this computer' : link.status === 'none' ? 'This computer has not joined a hub'
             : link.status === 'removed' ? 'The hub no longer knows this computer' : 'The hub is not reached';
-        away.subtitle = link.local ? 'Local tasks stay here, even when you join a hub' : link.status === 'none' ? 'Join it in Devices; your tasks come from there'
+        away.subtitle = link.local ? 'On this computer only; after joining a hub you can move them there'
+            : link.status === 'none' ? 'Join it in Devices; your tasks come from there'
             : link.status === 'removed' ? 'Join it again in Devices' : 'Changes are kept here and sent once it is';
+        const left = link.localLeft();
+        moveRow.visible = left > 0;
+        moveRow.title = `Tasks made before joining: ${left}`;
         const list = currentList();
         add.visible = link.status !== 'none' && (!list || canChangeList(state, list));
         newList.sensitive = link.online || link.local;

@@ -65,6 +65,45 @@ export class TasksLink {
         return this._local;
     }
 
+    _localTasks() {
+        let json = null;
+        try {
+            json = JSON.parse(HubLink.readConfig(HubLink.taskCacheFile(null)) || 'null');
+        } catch {}
+        return Object.values(Rules.stateOf(json).tasks);
+    }
+
+    /** How many tasks made before joining (this computer only) wait to be moved to the hub; 0 when not joined. */
+    localLeft() {
+        return this.local ? 0 : this._localTasks().length;
+    }
+
+    /**
+     * The tasks made before joining, moved to the hub (asked for: nothing goes by itself) into its default writable
+     * list, and gone from this computer's own list. How many went; 0 when none can (not joined, or no writable list).
+     */
+    moveLocal() {
+        if (this.local)
+            return 0;
+        const tasks = this._localTasks();
+        const into = Rules.newTaskForView(this.state, 'all', null, 'moved', '', () => '');
+        if (!tasks.length || !into)
+            return 0;
+        const personal = Rules.personalPlans(this.state);
+        for (const task of tasks) {
+            const moved = {...task, list_id: into.list_id, assignee_ids: [], attachments: [],
+                plan_day: personal ? null : task.plan_day};
+            this._send(Rules.changeHere(this.state, moved, this.now()));
+            if (personal && task.plan_day)
+                Rules.planHere(this.state, task.id, task.plan_day);
+        }
+        HubLink.writeConfig(HubLink.taskCacheFile(null), '');
+        console.log(`Ondaero tasks: moved ${tasks.length} local tasks to the hub`);
+        this._sendPlans();
+        this._changed('state');
+        return tasks.length;
+    }
+
     destroy() {
         this._destroyed = true;
         for (const source of [this._first, this._retry, this._saveSource]) {
