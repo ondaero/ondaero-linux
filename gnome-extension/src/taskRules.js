@@ -268,6 +268,29 @@ export function week(state, today) {
 }
 
 /** A list's tasks (the default list takes those with none): open ones first, pinned on top. */
+/** Creates a task only in a known writable list, with personal list preferred for global views. */
+export function newTaskForView(state, view, spaceId, title, today, makeId) {
+    title = title.trim();
+    const writable = list => state.spaces.some(space => space.id === list.space_id &&
+        ['owner', 'editor'].includes(space.role));
+    const lists = state.lists.filter(list => (!spaceId || list.space_id === spaceId) && writable(list));
+    const list = view.startsWith('list:') ? lists.find(item => item.id === view.slice(5))
+        : lists.find(item => item.default) ?? lists[0];
+    if (!list || !title)
+        return null;
+    return {id: makeId(), title, done: false, list_id: list.id,
+        plan_day: view === 'myday' ? today : null, due_date: view === 'week' ? today : null};
+}
+
+/** A filtered presentation of the same tasks; do not mutate the cached state. */
+export function inSpace(state, spaceId) {
+    if (!spaceId)
+        return state;
+    const lists = state.lists.filter(list => list.space_id === spaceId);
+    const ids = new Set(lists.map(list => list.id));
+    return {...state, lists, tasks: Object.fromEntries(Object.entries(state.tasks)
+        .filter(([, task]) => ids.has(task.list_id)))};
+}
 export function inList(state, listId, showDone = true) {
     const fallback = state.lists.find(l => l.default)?.id;
     return Object.values(state.tasks)

@@ -79,7 +79,7 @@ function personName(state, id) {
 
 /** The views: My day, the week, then each list ("Space · List" when there is more than one space). */
 function viewsOf(state) {
-    const views = [['myday', 'My day'], ['week', 'Next 7 days']];
+    const views = [['myday', 'My day'], ['week', 'Next 7 days'], ['all', 'All tasks']];
     const many = new Set(state.lists.map(l => l.space_id)).size > 1;
     for (const list of state.lists) {
         const space = state.spaces.find(s => s.id === list.space_id);
@@ -101,6 +101,9 @@ export function tasksPage(window) {
     const page = new Adw.PreferencesPage({title: 'Tasks', name: 'tasks', icon_name: 'object-select-symbolic'});
     let view = 'myday';
     let views = [];
+    let spaceId = null;
+    let spaces = [];
+    let settingSpaces = false;
     let settingViews = false;
     let rebuild = 0;
     let editor = null;
@@ -124,6 +127,8 @@ export function tasksPage(window) {
     const top = new Adw.PreferencesGroup();
     page.add(top);
     const viewRow = new Adw.ComboRow({title: 'Show', model: new Gtk.StringList()});
+    const spaceRow = new Adw.ComboRow({title: 'Workspace', model: new Gtk.StringList()});
+    top.add(spaceRow);
     top.add(viewRow);
     const away = new Adw.ActionRow({title: 'The hub is not reached',
         subtitle: 'Changes are kept here and sent once it is', visible: false});
@@ -162,6 +167,9 @@ export function tasksPage(window) {
         check.add_css_class('selection-mode');
         check.connect('toggled', () => link.put({...link.state.tasks[task.id], done: check.active}));
         row.add_prefix(check);
+        if (Object.hasOwn(state.unsent, task.id))
+            row.add_suffix(new Gtk.Image({icon_name: 'document-save-symbolic',
+                tooltip_text: say('Waiting for hub confirmation')}));
         if (task.pinned)
             row.add_suffix(new Gtk.Image({icon_name: 'view-pin-symbolic', tooltip_text: say('Pinned')}));
         row.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
@@ -185,7 +193,17 @@ export function tasksPage(window) {
 
     const fill = () => {
         rebuild = 0;
-        const state = link.state;
+        const offered = link.state.spaces.map(({id, name}) => [id, name]);
+        if (JSON.stringify(offered) !== JSON.stringify(spaces)) {
+            spaces = offered;
+            if (!spaces.some(([id]) => id === spaceId))
+                spaceId = null;
+            settingSpaces = true;
+            spaceRow.model = Gtk.StringList.new([say('All workspaces'), ...spaces.map(([, name]) => name)]);
+            spaceRow.selected = spaceId ? spaces.findIndex(([id]) => id === spaceId) + 1 : 0;
+            settingSpaces = false;
+        }
+        const state = Rules.inSpace(link.state, spaceId);
         // The views' names; the one shown kept (a list gone: My day).
         const made = viewsOf(state);
         if (JSON.stringify(made) !== JSON.stringify(views)) {
@@ -223,6 +241,12 @@ export function tasksPage(window) {
                 if (tasks.length || day === today())
                     fillRows(group(dayName(day)), tasks, true, 'Nothing due');
             }
+        } else if (view === 'all') {
+            const tasks = Object.values(state.tasks);
+            fillRows(group('All tasks'), tasks.filter(t => !t.done), true, 'No tasks');
+            const done = tasks.filter(t => t.done);
+            if (done.length)
+                fillRows(group(`Done ${done.length}`), done, true, '');
         } else if (list) {
             const tasks = Rules.inList(state, list.id, true);
             const viewer = !canChangeList(state, list);
@@ -241,6 +265,13 @@ export function tasksPage(window) {
             });
     };
 
+    spaceRow.connect('notify::selected', () => {
+        if (!settingSpaces) {
+            spaceId = spaces[spaceRow.selected - 1]?.[0] ?? null;
+            schedule();
+        }
+    });
+
     viewRow.connect('notify::selected', () => {
         if (settingViews)
             return;
@@ -252,14 +283,13 @@ export function tasksPage(window) {
     });
 
     const addTask = () => {
-        const title = add.text.trim();
-        console.log(`Ondaero tasks: add (${title.length} characters)`);
-        if (!title)
+        if (!add.text.trim())
             return;
-        const state = link.state;
-        const list = currentList();
-        const task = {id: newId(), title, done: false, list_id: list?.id ?? state.lists.find(l => l.default)?.id ?? null,
-            plan_day: view === 'myday' ? today() : null, due_date: view === 'week' ? today() : null};
+        const task = Rules.newTaskForView(link.state, view, spaceId, add.text, today(), newId);
+        if (!task) {
+            toast('Choose a writable list before adding a task');
+            return;
+        }
         link.put(task);
         add.text = '';
     };
@@ -603,6 +633,9 @@ function taskEditor(window, link, id, toast, onGone) {
                 save();
             });
             row.add_prefix(check);
+        if (Object.hasOwn(state.unsent, task.id))
+            row.add_suffix(new Gtk.Image({icon_name: 'document-save-symbolic',
+                tooltip_text: say('Waiting for hub confirmation')}));
             const remove = new Gtk.Button({icon_name: 'user-trash-symbolic', valign: Gtk.Align.CENTER,
                 css_classes: ['flat'], tooltip_text: say('Remove the step')});
             remove.connect('clicked', () => {
@@ -652,6 +685,9 @@ function taskEditor(window, link, id, toast, onGone) {
                 save();
             });
             row.add_prefix(check);
+        if (Object.hasOwn(state.unsent, task.id))
+            row.add_suffix(new Gtk.Image({icon_name: 'document-save-symbolic',
+                tooltip_text: say('Waiting for hub confirmation')}));
             row.activatable_widget = check;
             whoGroup.add(row);
             whoRows.push(row);

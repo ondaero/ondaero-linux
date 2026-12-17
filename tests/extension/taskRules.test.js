@@ -196,3 +196,27 @@ test('a kept state read back fills what is missing', () => {
     assert.deepEqual(state.unsent, {});
     assert.ok(state.tasks.t);
 });
+
+test('quick add goes into an explicit writable list and never crosses workspace boundaries', () => {
+    const state = R.emptyState();
+    state.spaces = [{id: 'personal', role: 'owner'}, {id: 'team', role: 'editor'}, {id: 'readonly', role: 'viewer'}];
+    state.lists = [{id: 'inbox', space_id: 'personal', default: true},
+        {id: 'team-list', space_id: 'team'}, {id: 'view-list', space_id: 'readonly', default: true}];
+    const day = '2026-12-17';
+    const add = (view, space) => R.newTaskForView(state, view, space, ' Demo ', day, () => 'new-task');
+    const planned = add('myday', 'team');
+    assert.equal(planned.list_id, 'team-list');
+    assert.equal(planned.plan_day, day);
+    assert.equal(planned.due_date, null);
+    assert.equal(add('week', null).due_date, day);
+    assert.equal(add('all', null).list_id, 'inbox');
+    assert.equal(add('list:view-list', null), null);
+    assert.equal(add('list:inbox', 'team'), null);
+    assert.equal(add('myday', 'readonly'), null);
+    const outbound = R.changeHere(state, planned, 100);
+    assert.equal(outbound.task.list_id, 'team-list');
+    assert.equal(outbound.task.title, 'Demo');
+    assert.deepEqual(Object.keys(R.inSpace(state, 'team').tasks), ['new-task']);
+    assert.deepEqual(Object.keys(R.inSpace(state, 'personal').tasks), []);
+    assert.equal(state.tasks['new-task'].list_id, 'team-list');
+});
