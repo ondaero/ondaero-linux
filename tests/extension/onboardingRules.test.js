@@ -18,9 +18,9 @@ test('codes are read as typed, shown with dashes, and told apart by length', () 
 });
 
 test('an ondaero://join link gives its code, hub, hosts and port; anything else is not a link', () => {
-    const link = `ondaero://join?v=2&c=ABCDEFGHJKLM&fp=${FP}&a=hub.example,fd00%3A%3A1&p=4443&n=Home%20hub`;
+    const link = `ondaero://join?v=2&c=ABCDEFGHJKLM&fp=${FP}&a=hub.example,2001%3Adb8%3A%3A1&p=4443&n=Home%20hub`;
     assert.deepEqual(R.parseJoinLink(link), {code: 'ABCDEFGHJKLM', fingerprint: FP,
-        hosts: ['hub.example', 'fd00::1'], port: 4443, name: 'Home hub'});
+        hosts: ['hub.example', '2001:db8::1'], port: 4443, name: 'Home hub'});
     assert.equal(R.parseJoinLink(`ondaero://join?c=ABCDEFGHJKLM&fp=${FP}&a=hub.example`).port, 47801);
     assert.equal(R.parseJoinLink('ABCD-EFGH-JKLM'), null);
     assert.equal(R.parseJoinLink(`ondaero://join?c=ABC&fp=${FP}&a=h`), null);
@@ -32,7 +32,7 @@ test('an ondaero://join link gives its code, hub, hosts and port; anything else 
 test('addresses leave out the usual port; fingerprints show in groups', () => {
     assert.equal(R.addressOf('hub.example'), 'hub.example');
     assert.equal(R.addressOf('hub.example', 4443), 'hub.example:4443');
-    assert.equal(R.addressOf('fd00::1', 4443), '[fd00::1]:4443');
+    assert.equal(R.addressOf('2001:db8::1', 4443), '[2001:db8::1]:4443');
     assert.equal(R.fingerprintShown('ab'.repeat(8)), 'ABABABAB ABABABAB');
 });
 
@@ -121,4 +121,31 @@ test('a person invite names the person, and a workspace this person owns', () =>
         request_id: 'r', name: 'Ben', email: 'ben@x.org', space_id: 's1'});
     assert.throws(() => R.personInvite('', ''), /name/);
     assert.throws(() => R.personInvite('Ben', 'nope'), /email/);
+});
+
+test('a hub that says profile or person_invites in its capabilities offers them, even without welcome.me.email', () => {
+    const me = {person_id: 'p', name: 'Anna'};
+    assert.equal(R.profileSupported(me, {profile: true}), true);
+    assert.equal(R.profileSupported(me, {person_invites: true}, 'person_invites'), true);
+    assert.equal(R.profileSupported(me, {profile: true}, 'person_invites'), false);
+    assert.equal(R.profileSupported(null, {profile: true}), false);
+});
+
+test('setup says when the e-mail is taken, apart from a hub already set up', () => {
+    assert.equal(R.setupOutcome(409, {error: 'email_taken'}), 'emailTaken');
+    assert.equal(R.setupOutcome(409, {error: {code: 'email_taken'}}), 'emailTaken');
+    assert.equal(R.setupOutcome(409, {error: 'already_set_up'}), 'alreadySetUp');
+    assert.equal(R.errorCode(null), '');
+});
+
+test('an invite link with no hosts gets this device\'s address for the hub', () => {
+    const fp = 'ab'.repeat(32);
+    assert.equal(R.linkWithHosts(`ondaero://join?v=2&c=ABCDEFGHJKLM&fp=${fp}&a=&p=47801&n=Home`, ['hub.example'], 47801),
+        `ondaero://join?v=2&c=ABCDEFGHJKLM&fp=${fp}&a=hub.example&p=47801&n=Home`);
+    assert.equal(R.linkWithHosts(`ondaero://join?c=ABCDEFGHJKLM&fp=${fp}`, ['2001:db8::1'], 4443),
+        `ondaero://join?c=ABCDEFGHJKLM&fp=${fp}&a=2001%3Adb8%3A%3A1&p=4443`);
+    const given = `ondaero://join?c=ABCDEFGHJKLM&fp=${fp}&a=other.example&p=47801`;
+    assert.equal(R.linkWithHosts(given, ['hub.example']), given);
+    assert.equal(R.parseJoinLink(R.linkWithHosts(`ondaero://join?c=ABCDEFGHJKLM&fp=${fp}&a=`, ['h.example'])).hosts[0],
+        'h.example');
 });

@@ -62,7 +62,7 @@ export function parseJoinLink(text) {
     return {code, fingerprint, hosts, port, name: String(params.get('n') ?? '').slice(0, 80)};
 }
 
-/** A host and port as people read them: "hub.lan", "hub.lan:4443", "[fd00::1]:4443"; the usual port left out. */
+/** A host and port as people read them: "hub.example", "hub.example:4443", "[2001:db8::1]:4443"; the usual port left out. */
 export function addressOf(host, port = HUB_PORT) {
     const bare = String(host ?? '');
     const named = bare.includes(':') ? `[${bare}]` : bare;
@@ -125,9 +125,44 @@ export function personFields(name, email) {
     return {name: trimmed, email: mail};
 }
 
-/** Whether this hub changes profiles (the `profile` op): it says the person's e-mail in welcome.me, even null. */
-export function profileSupported(me) {
+/**
+ * Whether this hub changes profiles and invites people (the `profile` and `person_invite_create` ops): its
+ * team_capabilities say so (`feature`: 'profile' or 'person_invites'), or it says the person's e-mail in welcome.me,
+ * even null. An older hub does neither.
+ */
+export function profileSupported(me, caps = null, feature = 'profile') {
+    if (caps && typeof caps === 'object' && caps[feature] === true)
+        return Boolean(me);
     return Boolean(me && typeof me === 'object' && Object.prototype.hasOwnProperty.call(me, 'email'));
+}
+
+/** An error code as the hub words it: {"error": "x"} or {"error": {"code": "x"}}. */
+export function errorCode(json) {
+    const error = json?.error;
+    return typeof error === 'string' ? error : typeof error?.code === 'string' ? error.code : '';
+}
+
+/**
+ * A link the hub made (a person invite's), with this device's own address(es) for the hub when its `a=` is empty:
+ * the hub may not know how it is reached.
+ */
+export function linkWithHosts(link, hosts, port = HUB_PORT) {
+    const text = String(link ?? '');
+    const known = (Array.isArray(hosts) ? hosts : []).filter(Boolean).map(encodeURIComponent).join(',');
+    if (!/^ondaero:\/\/join\?/i.test(text) || !known)
+        return text;
+    const [head, query] = text.split('?');
+    const parts = query.split('&').filter(Boolean);
+    const at = parts.findIndex(part => part.startsWith('a='));
+    if (at >= 0 && parts[at].length > 2)
+        return text;
+    if (at >= 0)
+        parts[at] = `a=${known}`;
+    else
+        parts.push(`a=${known}`);
+    if (!parts.some(part => part.startsWith('p=')))
+        parts.push(`p=${port}`);
+    return `${head}?${parts.join('&')}`;
 }
 
 /** The `profile` message for what changed between `me` and the fields typed; null when nothing did. */
@@ -194,6 +229,8 @@ export function setupOutcome(status, json) {
         return 'older';
     if (status === 403)
         return 'wrongCode';
+    if (errorCode(json) === 'email_taken')
+        return 'emailTaken';
     if (status === 409 || status === 410)
         return 'alreadySetUp';
     if (status === 400 || status === 422)
