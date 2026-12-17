@@ -198,6 +198,36 @@ export class TasksLink {
     }
 
     /**
+     * A list's columns changed (added, renamed, deleted): the whole array in a list put, on a hub that keeps them and
+     * while it is reached; the hub's word comes back as a list put. Whether it went.
+     */
+    putColumns(listId, columns) {
+        const old = this.state.lists.find(l => l.id === listId);
+        if (!this.online || !old || !Rules.boardColumns(this.state))
+            return false;
+        const list = {id: listId, name: old.name, columns, updated_ms: this.now()};
+        this._send({t: 'list', op: 'put', list});
+        Rules.heardList(this.state, {...old, ...list});
+        console.log(`Ondaero tasks: list ${String(listId).slice(0, 8)} has ${columns.length} columns`);
+        this._changed('state');
+        return true;
+    }
+
+    /**
+     * A column deleted: its tasks moved here at once to the first other column (the hub moves them too and sends
+     * their puts), the columns left sent. How many tasks moved, or null when it did not go.
+     */
+    deleteColumn(listId, columnId) {
+        if (!this.online || !Rules.canChangeColumns(this.state, this.state.lists.find(l => l.id === listId)))
+            return null;
+        const done = Rules.deleteColumnHere(this.state, listId, columnId);
+        if (!done)
+            return null;
+        this.putColumns(listId, done.columns);
+        return done.moved.length;
+    }
+
+    /**
      * A list deleted with its tasks: gone here at once. On a hub it waits (offline too) until the hub says it is gone,
      * and comes back if the hub refuses ('list-kept'); this computer's own lists simply go.
      */

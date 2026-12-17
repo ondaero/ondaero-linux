@@ -56,6 +56,7 @@ export function taskOf(json, old = null) {
         .filter(a => a && a.id)
         .map(a => ({id: String(a.id), name: a.name ?? 'file', size: Number(a.size) || 0, mime: a.mime ?? '',
             created_ms: Number(a.created_ms) || 0, by: a.by ?? ''})) : old?.attachments ?? [];
+    const column = pick('column_id', null);
     return {
         id: String(json.id),
         title: pick('title', ''),
@@ -75,13 +76,18 @@ export function taskOf(json, old = null) {
         subtasks,
         assignee_ids: has('assignee_ids') ? strings(json.assignee_ids) : old?.assignee_ids ?? [],
         attachments,
+        column_id: typeof column === 'string' && column ? column : null,
     };
 }
 
-/** What a put says of a task: everything but its files (the hub's alone). */
-export function putOf(task) {
-    const {attachments: _files, ...rest} = task;
-    return {t: 'task', op: 'put', task: {...rest, done_at_ms: task.done ? task.done_at_ms ?? task.updated_ms : null}};
+/**
+ * What a put says of a task: everything but its files (the hub's alone). Its column only to a hub that keeps board
+ * columns (`columns`); the value it has, so a put never takes the task out of its column.
+ */
+export function putOf(task, columns = false) {
+    const {attachments: _files, column_id: column, ...rest} = task;
+    return {t: 'task', op: 'put', task: {...rest, ...(columns ? {column_id: column ?? null} : {}),
+        done_at_ms: task.done ? task.done_at_ms ?? task.updated_ms : null}};
 }
 
 /** Whether the hub's word on `id` at `updatedMs` settles a change made here. */
@@ -205,9 +211,13 @@ export function changeHere(state, task, now) {
         created_ms: old?.created_ms || task.created_ms || stamp};
     if (next.done && !old?.done)
         next.done_at_ms = stamp;
+    // A column that is not one of its list's (moved to another list, or the column gone) is none, as at the hub.
+    const list = state.lists.find(l => l.id === next.list_id);
+    if (next.column_id && list && boardColumns(state))
+        next.column_id = validColumn(list, next.column_id);
     state.tasks[next.id] = next;
     state.unsent[next.id] = null;
-    return putOf(next);
+    return putOf(next, boardColumns(state));
 }
 
 /** A task deleted here: gone at once, and the delete to send. */
@@ -223,7 +233,7 @@ export function deleteHere(state, id, now) {
 export function unsentMessages(state) {
     return Object.entries(state.unsent).map(([id, deletedMs]) => deletedMs
         ? {t: 'task', op: 'delete', id, updated_ms: deletedMs}
-        : state.tasks[id] ? putOf(state.tasks[id]) : null).filter(Boolean);
+        : state.tasks[id] ? putOf(state.tasks[id], boardColumns(state)) : null).filter(Boolean);
 }
 
 /** The space a task is in: its list's, else the default list's. */
@@ -586,4 +596,115 @@ const OPENING_VIEWS = new Map([['myday', 'myday'], ['next7', 'week'], ['all', 'a
 /** The view Tasks opens on for `choice` (`tasks-opens-on`): My day for one it does not know. */
 export function openingView(choice) {
     return OPENING_VIEWS.get(choice) ?? 'myday';
+}
+
+// Board columns (ondaero-hub docs/protocol.md, board columns): a list's columns in order, each task in one of them.
+
+export const MAX_COLUMNS = 12;
+export const MAX_COLUMN = 40;
+const MAX_COLUMN_ID = 64;
+
+/** Whether the hub keeps board columns, as its last welcome said: only then are columns shown and sent. */
+export function boardColumns(state) {
+    return state.caps?.board_columns === true;
+}
+
+/** A list's columns as the hub says them, [{id, name}] in order: odd ones left out, a repeated id once. */
+export function columnsOf(list) {
+    const seen = new Set();
+    const columns = [];
+    for (const column of Array.isArray(list?.columns) ? list.columns : []) {
+        const id = typeof column?.id === 'string' ? column.id : '';
+        const name = typeof column?.name === 'string' ? column.name.trim().slice(0, MAX_COLUMN) : '';
+        if (!id || id.length > MAX_COLUMN_ID || !name || seen.has(id))
+            continue;
+        seen.add(id);
+        columns.push({id, name});
+    }
+    return columns;
+}
+
+/** `columnId` when it is one of the list's columns, else null. */
+export function validColumn(list, columnId) {
+    return columnsOf(list).some(column => column.id === columnId) ? columnId : null;
+}
+
+/** The column a task shows in: its own when the list has it, else the first; null when the list has none. */
+export function columnOfTask(list, task) {
+    const columns = columnsOf(list);
+    return columns.find(column => column.id === task?.column_id)?.id ?? columns[0]?.id ?? null;
+}
+
+/**
+ * The list's `tasks` under its columns, [[column, tasks]] in the columns' order (a task with none or an unknown one in
+ * the first); empty when the list has no columns or the hub keeps none.
+ */
+export function byColumn(state, list, tasks) {
+    if (!boardColumns(state))
+        return [];
+    const groups = columnsOf(list).map(column => [column, []]);
+    for (const task of tasks) {
+        const id = columnOfTask(list, task);
+        groups.find(([column]) => column.id === id)?.[1].push(task);
+    }
+    return groups;
+}
+
+/** Whether this person may change the list's columns: an owner or an editor, on a hub that keeps them. */
+export function canChangeColumns(state, list) {
+    return boardColumns(state) && Boolean(list) &&
+        ['owner', 'editor'].includes(state.spaces.find(space => space.id === list.space_id)?.role);
+}
+
+const columnName = typed => (typed ?? '').trim().slice(0, MAX_COLUMN);
+
+/** The columns with one more at the end (`makeId`), unless its name is empty or they are full. */
+export function withColumn(columns, typed, makeId) {
+    const name = columnName(typed);
+    if (!name || columns.length >= MAX_COLUMNS)
+        return columns;
+    return [...columns, {id: makeId(), name}];
+}
+
+/** The columns with one renamed, unless the name is empty or the same. */
+export function renamedColumn(columns, id, typed) {
+    const name = columnName(typed);
+    if (!name || !columns.some(column => column.id === id && column.name !== name))
+        return columns;
+    return columns.map(column => column.id === id ? {...column, name} : column);
+}
+
+/** The column a deleted one's tasks go to: the first other one; null when there is none (no delete offered then). */
+export function columnAfterDelete(columns, id) {
+    return columns.find(column => column.id !== id) ?? null;
+}
+
+/** Whether a column can be deleted: there is another for its tasks to go to. */
+export function canDeleteColumn(columns, id) {
+    return columns.length >= 2 && columns.some(column => column.id === id);
+}
+
+/**
+ * A column of the list deleted here: the columns left (to send whole in a list put), and its tasks (those shown in it,
+ * with none or an unknown one too when it is the first) moved at once to the first other column, as the hub moves
+ * them; the hub's task puts settle them. Null when it cannot go.
+ */
+export function deleteColumnHere(state, listId, id) {
+    const list = state.lists.find(l => l.id === listId);
+    const columns = columnsOf(list);
+    if (!canDeleteColumn(columns, id))
+        return null;
+    const to = columnAfterDelete(columns, id);
+    const fallback = state.lists.find(l => l.default)?.id;
+    const moved = [];
+    for (const task of Object.values(state.tasks)) {
+        // One with none stays so: it shows in the first column, which is `to` once this one is gone.
+        if ((task.list_id ?? fallback) === listId && task.column_id && columnOfTask(list, task) === id) {
+            task.column_id = to.id;
+            moved.push(task.id);
+        }
+    }
+    const left = columns.filter(column => column.id !== id);
+    list.columns = left;
+    return {columns: left, moved, to};
 }

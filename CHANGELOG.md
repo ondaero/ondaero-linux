@@ -16,6 +16,10 @@ All notable changes to Isle are listed here. The format follows
 - **GNOME: Language in Settings → General** (System, English, Русский): the window and the island switch at once.
 - **GNOME: Tasks settings**, kept between openings, at the bottom of the Tasks page: which view Tasks opens on (My
   day, Next 7 days, All tasks) and whether completed tasks show. Both apply at once.
+- **GNOME: board columns in Tasks**, kept by the hub (when it says `board_columns`): a list with columns shows its
+  open tasks under them, a task with none in the first. Owners and editors add columns from the list's menu, rename
+  and delete them from a column's menu (its tasks move to the first other column, asked first), and move a task from
+  its menu or its page. A task's change no longer takes it out of its column.
 
 ### Changed
 

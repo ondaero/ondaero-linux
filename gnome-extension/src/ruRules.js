@@ -4237,10 +4237,59 @@ const LINES = new Map([
 [
 "Off: the Done group is hidden",
 "Если выключено, группа «Готово» скрыта"
+],
+[
+"Add column…",
+"Добавить столбец…"
+],
+[
+"New column",
+"Новый столбец"
+],
+[
+"Rename column…",
+"Переименовать столбец…"
+],
+[
+"Rename column",
+"Переименовать столбец"
+],
+[
+"Delete column…",
+"Удалить столбец…"
+],
+[
+"Column actions",
+"Действия со столбцом"
+],
+[
+"Move to column",
+"Переместить в столбец"
+],
+[
+"Column",
+"Столбец"
+],
+[
+"Column deleted",
+"Столбец удалён"
+],
+[
+"The hub is not reached; columns change while it is",
+"Хаб недоступен; столбцы меняются, пока он доступен"
+],
+[
+"No tasks in this column",
+"В этом столбце нет задач"
 ]
 ]);
 
-const STARTS = [["Tasks deleted with it: ", "Вместе с ним удалятся задачи: "], ["Tasks deleted: ", "Удалено задач: "], ["Delete the list ", "Удалить список "], ["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
+/** Lines with a number and a name inside, each made Russian whole. */
+const PATTERNS = [
+    [/^Its (\d+) tasks? moves? to “(.*)”$/, (_m, n, name) => `Задачи из него (${n}) перейдут в «${name}»`],
+];
+
+const STARTS = [["Delete the column ", "Удалить столбец "], ["Tasks deleted with it: ", "Вместе с ним удалятся задачи: "], ["Tasks deleted: ", "Удалено задач: "], ["Delete the list ", "Удалить список "], ["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
 
 const DATE_WORDS = new Map([["AM", "AM"], ["APRIL", "АПРЕЛЬ"], ["AUGUST", "АВГУСТ"], ["Apr", "апр"], ["April", "Апрель"], ["Aug", "авг"], ["August", "Август"], ["DECEMBER", "ДЕКАБРЬ"], ["Dec", "дек"], ["December", "Декабрь"], ["FEBRUARY", "ФЕВРАЛЬ"], ["Feb", "фев"], ["February", "Февраль"], ["Fri", "Пт"], ["Friday", "Пятница"], ["JANUARY", "ЯНВАРЬ"], ["JULY", "ИЮЛЬ"], ["JUNE", "ИЮНЬ"], ["Jan", "янв"], ["January", "Январь"], ["Jul", "июл"], ["July", "Июль"], ["Jun", "июн"], ["June", "Июнь"], ["MARCH", "МАРТ"], ["MAY", "МАЙ"], ["Mar", "мар"], ["March", "Март"], ["May", "мая"], ["Mon", "Пн"], ["Monday", "Понедельник"], ["NOVEMBER", "НОЯБРЬ"], ["Nov", "ноя"], ["November", "Ноябрь"], ["OCTOBER", "ОКТЯБРЬ"], ["Oct", "окт"], ["October", "Октябрь"], ["PM", "PM"], ["SEPTEMBER", "СЕНТЯБРЬ"], ["Sat", "Сб"], ["Saturday", "Суббота"], ["Sep", "сен"], ["September", "Сентябрь"], ["Sun", "Вс"], ["Sunday", "Воскресенье"], ["Thu", "Чт"], ["Thursday", "Четверг"], ["Today", "Сегодня"], ["Tue", "Вт"], ["Tuesday", "Вторник"], ["Wed", "Ср"], ["Wednesday", "Среда"]]);
 
@@ -4253,6 +4302,10 @@ export function tr(text) {
     const found = LINES.get(text);
     if (found !== undefined)
         return found;
+    for (const [pattern, russian] of PATTERNS) {
+        if (pattern.test(text))
+            return text.replace(pattern, russian);
+    }
     for (const [start, russian] of STARTS) {
         if (text.startsWith(start) && text.length > start.length) {
             const rest = text.slice(start.length);

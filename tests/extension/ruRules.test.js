@@ -44,3 +44,13 @@ test('the settings of the Tasks page are Russian', () => {
     assert.equal(tr('Show completed tasks'), 'Показывать выполненные задачи');
     assert.equal(tr('Off: the Done group is hidden'), 'Если выключено, группа «Готово» скрыта');
 });
+
+test('board columns are Russian', () => {
+    assert.equal(tr('Add column…'), 'Добавить столбец…');
+    assert.equal(tr('Rename column…'), 'Переименовать столбец…');
+    assert.equal(tr('Delete column…'), 'Удалить столбец…');
+    assert.equal(tr('Move to column'), 'Переместить в столбец');
+    assert.equal(tr('Delete the column “Doing”?'), 'Удалить столбец “Doing”?');
+    assert.equal(tr('Its 3 tasks move to “To do”'), 'Задачи из него (3) перейдут в «To do»');
+    assert.equal(tr('Its 1 task moves to “To do”'), 'Задачи из него (1) перейдут в «To do»');
+});

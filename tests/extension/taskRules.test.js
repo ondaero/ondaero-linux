@@ -341,3 +341,120 @@ test('Tasks opens on the view Settings names, My day for one it does not know', 
     assert.equal(R.openingView('all'), 'all');
     assert.equal(R.openingView('someday'), 'myday');
 });
+
+/** A hub that keeps board columns, with a list of three columns and one without. */
+function board() {
+    const state = R.emptyState();
+    R.heardWelcome(state, {me: {person_id: 'p1'}, team_capabilities: {board_columns: true},
+        spaces: [{id: 's1', name: 'Personal', role: 'owner'}, {id: 's2', name: 'Shared', role: 'viewer'}],
+        members: [{space_id: 's1', person_id: 'p1'}],
+        lists: [
+            {id: 'l1', space_id: 's1', name: 'Tasks', position: 0, default: true,
+                columns: [{id: 'todo', name: 'To do'}, {id: 'doing', name: 'Doing'}, {id: 'done', name: 'Done'}]},
+            {id: 'l2', space_id: 's1', name: 'Plain', position: 1, columns: []},
+            {id: 'l3', space_id: 's2', name: 'Theirs', position: 2, columns: [{id: 'a', name: 'A'}]},
+        ],
+        tasks: [
+            {id: 't1', title: 'one', list_id: 'l1', column_id: 'doing', updated_ms: 1},
+            {id: 't2', title: 'two', list_id: 'l1', column_id: null, updated_ms: 1},
+            {id: 't3', title: 'three', list_id: 'l1', column_id: 'gone', updated_ms: 1},
+            {id: 't4', title: 'four', list_id: 'l2', updated_ms: 1},
+        ]});
+    return state;
+}
+
+const list = (state, id) => state.lists.find(l => l.id === id);
+
+test('board columns come with the hub\'s word, and tasks show under them (none or unknown: the first)', () => {
+    const state = board();
+    assert.equal(R.boardColumns(state), true);
+    assert.equal(state.tasks.t1.column_id, 'doing');
+    assert.equal(state.tasks.t2.column_id, null);
+    const groups = R.byColumn(state, list(state, 'l1'), R.inList(state, 'l1'));
+    assert.deepEqual(groups.map(([c, tasks]) => [c.id, tasks.map(t => t.id).sort()]),
+        [['todo', ['t2', 't3']], ['doing', ['t1']], ['done', []]]);
+    // A list with no columns, or a hub that keeps none: no column view.
+    assert.deepEqual(R.byColumn(state, list(state, 'l2'), R.inList(state, 'l2')), []);
+    state.caps = {};
+    assert.deepEqual(R.byColumn(state, list(state, 'l1'), R.inList(state, 'l1')), []);
+});
+
+test('odd columns from the hub are left out, a repeated id kept once', () => {
+    assert.deepEqual(R.columnsOf({columns: [{id: 'a', name: ' A '}, {id: 'a', name: 'again'}, {id: '', name: 'x'},
+        {id: 'b', name: '  '}, null, {id: 'c', name: 'C'.repeat(50)}]}),
+    [{id: 'a', name: 'A'}, {id: 'c', name: 'C'.repeat(40)}]);
+    assert.deepEqual(R.columnsOf({}), []);
+    assert.deepEqual(R.columnsOf(null), []);
+});
+
+test('a task put keeps its column; a put omits it to a hub without columns', () => {
+    const state = board();
+    // A later put that leaves column_id out keeps it.
+    R.heardPut(state, {id: 't1', title: 'renamed', updated_ms: 2});
+    assert.equal(state.tasks.t1.column_id, 'doing');
+    const put = R.changeHere(state, {...state.tasks.t1, done: true}, 10);
+    assert.equal(put.task.column_id, 'doing');
+    assert.ok(Object.hasOwn(R.changeHere(state, {...state.tasks.t2, title: 'x'}, 10).task, 'column_id'));
+    assert.equal(R.unsentMessages(state).find(m => m.task.id === 't1').task.column_id, 'doing');
+    state.caps = null;
+    const older = R.changeHere(state, {...state.tasks.t1, title: 'y'}, 20);
+    assert.ok(!Object.hasOwn(older.task, 'column_id'));
+    assert.equal(state.tasks.t1.column_id, 'doing');
+});
+
+test('a task moved to a column, or to another list, has a column of its list or none', () => {
+    const state = board();
+    assert.equal(R.changeHere(state, {...state.tasks.t2, column_id: 'done'}, 10).task.column_id, 'done');
+    assert.equal(R.changeHere(state, {...state.tasks.t2, column_id: 'nope'}, 20).task.column_id, null);
+    assert.equal(R.changeHere(state, {...state.tasks.t1, list_id: 'l2'}, 30).task.column_id, null);
+    assert.equal(R.validColumn(list(state, 'l1'), 'todo'), 'todo');
+    assert.equal(R.validColumn(list(state, 'l1'), 'a'), null);
+    assert.equal(R.validColumn(list(state, 'l2'), null), null);
+});
+
+test('columns are added and renamed by name: trimmed, cut, never empty, at most twelve', () => {
+    let columns = [];
+    let n = 0;
+    const makeId = () => `c${n++}`;
+    columns = R.withColumn(columns, '  Backlog ', makeId);
+    assert.deepEqual(columns, [{id: 'c0', name: 'Backlog'}]);
+    assert.equal(R.withColumn(columns, '   ', makeId), columns);
+    assert.equal(R.withColumn(columns, 'x'.repeat(60), makeId)[1].name.length, R.MAX_COLUMN);
+    for (let i = 0; i < 20; i++)
+        columns = R.withColumn(columns, `C${i}`, makeId);
+    assert.equal(columns.length, R.MAX_COLUMNS);
+    const renamed = R.renamedColumn(columns, 'c0', ' Later ');
+    assert.equal(renamed[0].name, 'Later');
+    assert.equal(R.renamedColumn(renamed, 'c0', 'Later'), renamed);
+    assert.equal(R.renamedColumn(renamed, 'c0', ''), renamed);
+    assert.equal(R.renamedColumn(renamed, 'none', 'x'), renamed);
+});
+
+test('a column deleted moves its tasks to the first other column; the last one cannot go', () => {
+    const state = board();
+    const columns = R.columnsOf(list(state, 'l1'));
+    assert.equal(R.canDeleteColumn(columns, 'doing'), true);
+    assert.equal(R.canDeleteColumn([columns[0]], 'todo'), false);
+    assert.equal(R.columnAfterDelete(columns, 'todo').id, 'doing');
+    assert.equal(R.columnAfterDelete(columns, 'doing').id, 'todo');
+    const done = R.deleteColumnHere(state, 'l1', 'doing');
+    assert.deepEqual(done.columns.map(c => c.id), ['todo', 'done']);
+    assert.deepEqual(done.moved, ['t1']);
+    assert.equal(state.tasks.t1.column_id, 'todo');
+    assert.deepEqual(R.columnsOf(list(state, 'l1')).map(c => c.id), ['todo', 'done']);
+    // The first deleted: the unknown column's task moves, one with none stays so and shows in the new first.
+    const first = R.deleteColumnHere(state, 'l1', 'todo');
+    assert.deepEqual(first.moved.sort(), ['t1', 't3']);
+    assert.equal(state.tasks.t2.column_id, null);
+    assert.equal(R.columnOfTask(list(state, 'l1'), state.tasks.t2), 'done');
+    assert.equal(R.deleteColumnHere(state, 'l1', 'done'), null);
+});
+
+test('only owners and editors change columns, and only on a hub that keeps them', () => {
+    const state = board();
+    assert.equal(R.canChangeColumns(state, list(state, 'l1')), true);
+    assert.equal(R.canChangeColumns(state, list(state, 'l3')), false);
+    assert.equal(R.canChangeColumns(state, null), false);
+    state.caps = {list_delete: true};
+    assert.equal(R.canChangeColumns(state, list(state, 'l1')), false);
+});

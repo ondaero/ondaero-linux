@@ -201,6 +201,11 @@ export function tasksPage(window, settings) {
         if (list && canChangeList(state, list))
             lists.append(say('Rename list…'), 'tasks.rename-list');
         menu.append_section(null, lists);
+        if (Rules.canChangeColumns(state, list)) {
+            const columns = new Gio.Menu();
+            columns.append(say('Add column…'), 'tasks.add-column');
+            menu.append_section(null, columns);
+        }
         if (list && canChangeList(state, list)) {
             const done = new Gio.Menu();
             done.append(say('Clear completed'), 'tasks.clear-completed');
@@ -283,6 +288,18 @@ export function tasksPage(window, settings) {
         item('Open', 'open-task');
         if (!Rules.viewOnly(link.state, task)) {
             item(task.done ? 'Not done' : 'Done', 'toggle-task');
+            const columns = Rules.boardColumns(link.state) ? Rules.columnsOf(listOf(task)) : [];
+            if (columns.length > 1) {
+                const into = new Gio.Menu();
+                const here = Rules.columnOfTask(listOf(task), task);
+                for (const column of columns.filter(c => c.id !== here)) {
+                    const made = Gio.MenuItem.new(column.name, null);
+                    made.set_action_and_target_value('tasks.move-to-column',
+                        GLib.Variant.new_string(JSON.stringify([task.id, column.id])));
+                    into.append_item(made);
+                }
+                menu.append_submenu(say('Move to column'), into);
+            }
             const end = new Gio.Menu();
             const remove = Gio.MenuItem.new(say('Delete task'), null);
             remove.set_action_and_target_value('tasks.delete-task', GLib.Variant.new_string(task.id));
@@ -364,6 +381,27 @@ export function tasksPage(window, settings) {
             target.add(taskRow(task, showList));
     };
 
+    // A column's own menu, on its group's header: rename it, and delete it while another is left.
+    const columnMenu = (list, column) => {
+        const menu = new Gio.Menu();
+        const item = (label, name) => {
+            const made = Gio.MenuItem.new(say(label), null);
+            made.set_action_and_target_value(`tasks.${name}`,
+                GLib.Variant.new_string(JSON.stringify([list.id, column.id])));
+            menu.append_item(made);
+        };
+        item('Rename column…', 'rename-column');
+        if (Rules.canDeleteColumn(Rules.columnsOf(list), column.id))
+            item('Delete column…', 'delete-column');
+        return new Gtk.MenuButton({icon_name: 'view-more-symbolic', css_classes: ['flat'], valign: Gtk.Align.CENTER,
+            tooltip_text: say('Column actions'), menu_model: menu});
+    };
+
+    const listOf = task => {
+        const state = link.state;
+        return state.lists.find(l => l.id === task.list_id) ?? state.lists.find(l => l.default) ?? null;
+    };
+
     const currentList = () => view.startsWith('list:')
         ? link.state.lists.find(l => l.id === view.slice(5)) ?? null : null;
 
@@ -407,6 +445,7 @@ export function tasksPage(window, settings) {
         const reached = link.online || link.local;
         actions.lookup_action('new-list').enabled = reached;
         actions.lookup_action('rename-list').enabled = reached;
+        actions.lookup_action('add-column').enabled = link.online;
         actions.lookup_action('clear-completed').enabled = Boolean(list) &&
             Rules.completedIn(shown, list.id).length > 0;
         listMenu.menu_model = menuOfLists();
@@ -445,11 +484,23 @@ export function tasksPage(window, settings) {
         } else if (list) {
             const tasks = Rules.inList(shown, list.id, true);
             const viewer = !canChangeList(state, list);
-            const open = group(list.name, viewer ? 'You can only view this list' : '');
-            if (tasks.some(t => !t.done))
-                fillRows(open, tasks.filter(t => !t.done), false, '');
-            else
-                open.add(emptyState('No tasks', viewer ? '' : 'Add one above', 'object-select-symbolic'));
+            // On a hub that keeps board columns, a list with columns shows its open tasks under them (none or an
+            // unknown one: the first); the list's name and whether it is only viewed stay on the first group.
+            const columns = Rules.byColumn(state, list, tasks.filter(t => !t.done));
+            const editable = Rules.canChangeColumns(state, list);
+            columns.forEach(([column, inColumn], i) => {
+                const made = group(column.name, i === 0 ? `${list.name}${viewer ? ' · You can only view this list' : ''}` : '');
+                if (editable)
+                    made.header_suffix = columnMenu(list, column);
+                fillRows(made, inColumn, false, 'No tasks in this column');
+            });
+            if (!columns.length) {
+                const open = group(list.name, viewer ? 'You can only view this list' : '');
+                if (tasks.some(t => !t.done))
+                    fillRows(open, tasks.filter(t => !t.done), false, '');
+                else
+                    open.add(emptyState('No tasks', viewer ? '' : 'Add one above', 'object-select-symbolic'));
+            }
             const done = tasks.filter(t => t.done);
             if (done.length && showCompleted()) {
                 const doneGroup = group(`Done ${done.length}`);
@@ -593,6 +644,74 @@ export function tasksPage(window, settings) {
         });
         dialog.present(window);
     });
+    // Columns: added and renamed by name, deleted (asked first when tasks are in it), a task moved into one.
+    const columnTarget = value => {
+        const [listId, columnId] = JSON.parse(value);
+        const list = link.state.lists.find(l => l.id === listId);
+        return Rules.canChangeColumns(link.state, list) ? [list, columnId] : [null, null];
+    };
+    // The list's columns as `change` makes them, sent whole; nothing when it changes nothing (an empty name).
+    const sendColumns = (asked, change) => {
+        const list = link.state.lists.find(l => l.id === asked.id);
+        if (!list)
+            return;
+        const before = Rules.columnsOf(list);
+        const columns = change(before);
+        if (columns !== before && !link.putColumns(list.id, columns))
+            toast('The hub is not reached; columns change while it is');
+    };
+    action('add-column', () => {
+        const list = currentList();
+        if (Rules.canChangeColumns(link.state, list))
+            askName('New column', '', [], name =>
+                sendColumns(list, columns => Rules.withColumn(columns, name, newId)));
+    });
+    action('rename-column', value => {
+        const [list, columnId] = columnTarget(value);
+        const column = Rules.columnsOf(list).find(c => c.id === columnId);
+        if (column) {
+            askName('Rename column', column.name, [], name =>
+                sendColumns(list, columns => Rules.renamedColumn(columns, columnId, name)));
+        }
+    }, 's');
+    action('delete-column', value => {
+        const [list, columnId] = columnTarget(value);
+        const columns = Rules.columnsOf(list);
+        const column = columns.find(c => c.id === columnId);
+        if (!column || !Rules.canDeleteColumn(columns, columnId))
+            return;
+        const go = () => {
+            if (link.deleteColumn(list.id, columnId) === null)
+                toast('The hub is not reached; columns change while it is');
+            else
+                toast('Column deleted');
+        };
+        const count = Rules.inList(link.state, list.id, true)
+            .filter(task => Rules.columnOfTask(list, task) === columnId).length;
+        if (!count) {
+            go();
+            return;
+        }
+        const to = Rules.columnAfterDelete(columns, columnId);
+        const dialog = new Adw.AlertDialog({heading: `Delete the column “${column.name}”?`,
+            body: count === 1 ? `Its 1 task moves to “${to.name}”` : `Its ${count} tasks move to “${to.name}”`});
+        dialog.add_response('cancel', 'Cancel');
+        dialog.add_response('go', 'Delete');
+        dialog.set_response_appearance('go', Adw.ResponseAppearance.DESTRUCTIVE);
+        dialog.default_response = 'cancel';
+        dialog.close_response = 'cancel';
+        dialog.connect('response', (_d, response) => {
+            if (response === 'go')
+                go();
+        });
+        dialog.present(window);
+    }, 's');
+    action('move-to-column', value => {
+        const [id, columnId] = JSON.parse(value);
+        const task = link.state.tasks[id];
+        if (task && !Rules.viewOnly(link.state, task) && Rules.validColumn(listOf(task), columnId))
+            link.put({...task, column_id: columnId});
+    }, 's');
     action('open-task', id => openEditor(id), 's');
     action('toggle-task', id => {
         const task = link.state.tasks[id];
@@ -661,7 +780,9 @@ function taskEditor(window, link, id, toast, remove, onGone) {
     const save = () => {
         if (viewer || !state().tasks[id])
             return;
-        link.put({...draft, attachments: state().tasks[id].attachments});
+        // Its column as the hub last said it: changed only from the Column row, which puts at once.
+        const now = state().tasks[id];
+        link.put({...draft, attachments: now.attachments, column_id: now.column_id});
     };
     const later = () => {
         if (typing)
@@ -746,9 +867,39 @@ function taskEditor(window, link, id, toast, remove, onGone) {
             draft.assignee_ids = draft.assignee_ids.filter(p => state().members.some(m =>
                 m.space_id === space?.id && m.person_id === p && m.role !== 'viewer'));
             save();
+            showColumn();
         }
     });
     main.add(listRow);
+    // Its column, in a list with columns on a hub that keeps them.
+    let columnChoices = [];
+    let settingColumn = false;
+    const columnRow = new Adw.ComboRow({title: 'Column', model: new Gtk.StringList()});
+    const listNow = () => state().lists.find(l => l.id === (draft.list_id ?? state().lists.find(x => x.default)?.id));
+    const showColumn = () => {
+        const list = listNow();
+        const choices = Rules.boardColumns(state()) ? Rules.columnsOf(list) : [];
+        const here = Rules.columnOfTask(list, state().tasks[id] ?? draft);
+        settingColumn = true;
+        if (JSON.stringify(choices) !== JSON.stringify(columnChoices)) {
+            columnChoices = choices;
+            columnRow.model = Gtk.StringList.new(choices.map(c => c.name));
+        }
+        columnRow.selected = Math.max(0, choices.findIndex(c => c.id === here));
+        columnRow.visible = choices.length > 0;
+        settingColumn = false;
+    };
+    columnRow.connect('notify::selected', () => {
+        const column = columnChoices[columnRow.selected];
+        if (settingColumn || viewer || !column || !state().tasks[id])
+            return;
+        if (column.id === Rules.columnOfTask(listNow(), state().tasks[id]))
+            return;
+        draft.column_id = column.id;
+        link.put({...draft, attachments: state().tasks[id].attachments});
+    });
+    showColumn();
+    main.add(columnRow);
 
     // Due: a calendar date, with a time or without one.
     const dueGroup = new Adw.PreferencesGroup({title: 'Due'});
@@ -1089,7 +1240,7 @@ function taskEditor(window, link, id, toast, remove, onGone) {
 
     // A viewer sees everything and changes nothing; a file still opens.
     if (viewer) {
-        for (const widget of [title, done, pinned, listRow, due, remind, note, tagEntry, stepEntry])
+        for (const widget of [title, done, pinned, listRow, columnRow, due, remind, note, tagEntry, stepEntry])
             widget.sensitive = false;
         tagEntry.visible = false;
         stepEntry.visible = false;
@@ -1120,6 +1271,7 @@ function taskEditor(window, link, id, toast, remove, onGone) {
                 showSteps();
             }
             showPlan();
+            showColumn();
             showWho();
             showFiles();
         },
