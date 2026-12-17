@@ -452,7 +452,11 @@ export class Controller {
             this._post(alert);
         }, key => this._withdrawAlert(key));
         // The timer, the to-dos and the music shared with the other devices, and the phone's remote (Isle Sync).
-        this._sync = new Sync(this._daemon);
+        // A device asking to join is reviewed in Settings, where whose device it is is chosen (onboardingPage.js).
+        this._sync = new Sync(this._daemon, joinId => {
+            this._settings.set_string('prefs-page', `approve:${joinId}`);
+            this._extension.openPreferences();
+        });
         // Files and text sent or received: said on the island, who to whom.
         setTelling(alert => this._post(alert));
         this._osd = new OsdHook((icon, label, level, maxLevel, displays) => this._showOsd(icon, label, level, maxLevel, displays));

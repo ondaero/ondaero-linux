@@ -2,13 +2,18 @@
 
 // Ondaero Hub, protocol 2 (docs/protocol.md in ondaero-hub): the hub makes its own TLS certificate and this computer
 // pins its SHA-256 rather than asking a certificate authority. Here: which hub this computer is with (hub.json), its
-// requests over pinned TLS, finding a hub on the network, joining one with an invite code, inviting another device,
-// and taking one off. Shared by the island (sync.js) and Settings (prefs.js): nothing of GNOME Shell's.
+// requests over pinned TLS, finding a hub on the network, setting a new one up, joining one with a code (another
+// device's, an invite's or one sent by e-mail), inviting another device, answering one that asks, and taking one off.
+// Shared by the island (sync.js) and Settings (prefs.js): nothing of GNOME Shell's.
 
 import Gio from 'gi://Gio';
-import {parseHubEndpoint} from './hubEndpoint.js';
 import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
+
+import {parseHubEndpoint} from './hubEndpoint.js';
+import {approvalBody, hubInfo, normal, setupOutcome} from './onboardingRules.js';
+
+export {normal, shown} from './onboardingRules.js';
 
 export const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'isle']);
 export const TLS_PORT = 47801;
@@ -78,6 +83,16 @@ export function loadHub() {
  */
 export function saveHub(hub) {
     writeConfig('hub.json', JSON.stringify(hub, null, 2));
+}
+
+/** How many tasks this computer keeps without a hub (tasks-local.json): made before joining, or kept here. */
+export function localTasksKept() {
+    try {
+        const tasks = JSON.parse(readConfig(taskCacheFile(null)) || 'null')?.tasks;
+        return tasks && typeof tasks === 'object' ? Object.keys(tasks).length : 0;
+    } catch {
+        return 0;
+    }
 }
 
 /** Hubs this computer was with, by fingerprint: the name of their task cache ("" for tasks-cache.json). */
@@ -202,16 +217,6 @@ export function request(soup, host, port, expected, method, path, {auth = '', bo
     });
 }
 
-/** An invite code as typed or scanned: letters and digits, upper case. */
-export function normal(code) {
-    return (code ?? '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-}
-
-/** "ABCDEFGHJKLM" → "ABCD-EFGH-JKLM", as the hub shows it. */
-export function shown(code) {
-    return normal(code).match(/.{1,4}/g)?.join('-') ?? '';
-}
-
 /** What proves this computer holds the invite `code`, bound to the certificate it saw (the code never travels). */
 export function proof(code, fingerprint) {
     return GLib.compute_hmac_for_string(GLib.ChecksumType.SHA256, new TextEncoder().encode(normal(code)),
@@ -279,43 +284,53 @@ export function discover(waitMs = 2000) {
     });
 }
 
-/** What went wrong joining, in words for Settings. */
+/** What went wrong getting onto a hub, in words for Settings: short, and what to do next. */
 export const PROBLEMS = {
-    notFound: 'No Ondaero Hub answered on this network',
-    invalidAddress: 'Use a host or an HTTPS URL without a path, username, or query',
-    notReached: 'The hub did not answer at that address',
-    otherCertificate: 'Something else answered there with a different certificate (a reverse proxy?): use the hub\'s own address and port',
-    wrongCode: 'That code is wrong or has expired',
-    tooManyTries: 'Too many wrong codes: wait a few minutes',
-    denied: 'The other device said no',
-    expired: 'Nobody answered in time',
+    notFound: 'No hub answered on this network. Enter its address instead',
+    invalidAddress: 'Enter a host, host:port or https://host',
+    notReached: 'The hub did not answer. Check the address and that the hub is running',
+    otherCertificate: 'Something else answered at that address (a reverse proxy?). Use the hub\'s own address and port',
+    otherHub: 'This link is for another hub. Choose that hub, or get a link for this one',
+    wrongCode: 'That code is wrong or has expired. Get a new one and try again',
+    tooManyTries: 'Too many wrong codes. Wait a few minutes and try again',
+    denied: 'The other device said no. Ask whoever has it, then try again',
+    expired: 'Nobody answered in time. Try again with a new code',
+    alreadySetUp: 'This hub is already set up \u2014 sign in instead',
+    emailTaken: 'Someone on this hub already has that e-mail',
+    invalid: 'Check your name and e-mail',
+    notOffered: 'This hub does not send codes by e-mail. Use a code from another device',
 };
 
 /**
- * This computer joins the hub at `address` (or one found on the network) with an invite `code`; `onCheck` is told
- * the number to compare with the device that answers. Kept in hub.json and sync-token.txt once let in. Resolves to
- * the hub, or throws an Error whose message is one of PROBLEMS' keys.
+ * What the hub at `host`:`port` says of itself ({host, port, fingerprint, name, setup, emailSignin}), over a line
+ * whose certificate it names itself. With `expected` (a link's fingerprint), only that hub. Throws an Error whose
+ * message is one of PROBLEMS' keys.
  */
-export async function join(code, address, onCheck, name = GLib.get_host_name(), cancellable = null) {
-    let endpoints;
-    if (address?.trim()) {
-        const endpoint = parseHubEndpoint(address, TLS_PORT);
-        if (!endpoint)
-            throw new Error('invalidAddress');
-        endpoints = [endpoint];
-    } else {
-        endpoints = (await discover()).map(found => ({host: found.host,
-            port: Number.isInteger(found.port) && found.port > 0 && found.port <= 65535 ? found.port : TLS_PORT}));
-        if (endpoints.length === 0)
-            throw new Error('notFound');
-    }
+export async function probe(host, port = TLS_PORT, expected = '', cancellable = null) {
+    const seen = {};
+    const info = await request(session(15), host, port, expected, 'GET', '/v1/info', {seen, cancellable});
+    if (cancellable?.is_cancelled())
+        throw new Error('cancelled');
+    if (expected && seen.fingerprint && seen.fingerprint !== expected)
+        throw new Error('otherHub');
+    const fingerprint = seen.fingerprint;
+    if (info.status !== 200 || !fingerprint || !info.json?.fingerprint)
+        throw new Error('notReached');
+    // An answer whose certificate is not the one the hub names: a proxy or another server in front of it.
+    if (info.json.fingerprint !== fingerprint)
+        throw new Error('otherCertificate');
+    return {host, port, fingerprint, ...hubInfo(info.json)};
+}
+
+/** The first of `endpoints` ([{host, port}]) that answers, probed; throws the last problem. */
+export async function probeAny(endpoints, expected = '', cancellable = null) {
     let last = 'notReached';
     for (const {host, port} of endpoints) {
-        if (cancellable?.is_cancelled())
-            throw new Error('cancelled');
         try {
-            return await joinAt(code, host, port, onCheck, name, cancellable);
+            return await probe(host, port, expected, cancellable);
         } catch (e) {
+            if (e.message === 'cancelled')
+                throw e;
             if (e.message !== 'notReached')
                 last = e.message;
         }
@@ -323,20 +338,46 @@ export async function join(code, address, onCheck, name = GLib.get_host_name(), 
     throw new Error(last);
 }
 
-async function joinAt(code, host, port, onCheck, name, cancellable) {
+/** An address as typed (host, host:port, https://host) probed; throws 'invalidAddress' when it is none. */
+export function probeAddress(address, cancellable = null) {
+    const endpoint = parseHubEndpoint(address, TLS_PORT);
+    if (!endpoint)
+        return Promise.reject(new Error('invalidAddress'));
+    return probe(endpoint.host, endpoint.port, '', cancellable);
+}
+
+/** This computer let in by `hub` (a probe): its token and the hub kept, as a join does. The hub kept. */
+function keep(hub, tokenText, name, role) {
+    const taskCache = taskCacheFor(hub.fingerprint);
+    const kept = {hosts: [hub.host], port: hub.port, fingerprint: hub.fingerprint, name: name || hub.name || 'Ondaero Hub',
+        role: role || 'member', ...taskCache ? {taskCache} : {}};
+    writeConfig('sync-token.txt', tokenText);
+    saveHub(kept);
+    return kept;
+}
+
+function wait(seconds) {
+    return new Promise(resolve => {
+        GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, seconds, () => {
+            resolve();
+            return GLib.SOURCE_REMOVE;
+        });
+    });
+}
+
+/**
+ * This computer joins `hub` (a probe) with `code`: another device's, an invite's, a code by e-mail or an older hub's
+ * first code. `onCheck` is told the number to compare when someone must say yes. Kept in hub.json and
+ * sync-token.txt once let in. Resolves to the hub, or throws an Error whose message is one of PROBLEMS' keys.
+ */
+export async function joinHub(hub, code, onCheck, name = GLib.get_host_name(), cancellable = null) {
     const soup = session(40);
-    // The certificate seen first: the proof binds the code to it, so a hub in between learns nothing usable.
-    const seen = {};
-    const info = await request(soup, host, port, '', 'GET', '/v1/info', {seen, cancellable});
-    const fingerprint = seen.fingerprint;
-    if (info.status !== 200 || !fingerprint || !info.json?.fingerprint)
-        throw new Error('notReached');
-    // An answer whose certificate is not the one the hub names: a proxy or another server in front of it.
-    if (info.json.fingerprint !== fingerprint)
-        throw new Error('otherCertificate');
+    const {host, port, fingerprint} = hub;
     const asked = await request(soup, host, port, fingerprint, 'POST', '/v1/join', {cancellable, body: {
         proof: proof(code, fingerprint), name, kind: 'gnome', platform: platform(), app_version: appVersion(),
     }});
+    if (cancellable?.is_cancelled())
+        throw new Error('cancelled');
     if (asked.status === 403)
         throw new Error('wrongCode');
     if (asked.status === 429)
@@ -350,27 +391,48 @@ async function joinAt(code, host, port, onCheck, name, cancellable) {
         const answer = await request(soup, host, port, fingerprint, 'GET', `/v1/joins/${asked.json.join}?wait=25`, {cancellable});
         if (cancellable?.is_cancelled())
             throw new Error('cancelled');
-        if (answer.status === 200 && answer.json?.status === 'approved' && answer.json.token) {
-            const taskCache = taskCacheFor(fingerprint);
-            const hub = {hosts: [host], port, fingerprint, name: answer.json.server?.name ?? 'Ondaero Hub',
-                role: answer.json.device?.role ?? 'member', ...taskCache ? {taskCache} : {}};
-            writeConfig('sync-token.txt', answer.json.token);
-            saveHub(hub);
-            return hub;
-        }
+        if (answer.status === 200 && answer.json?.status === 'approved' && answer.json.token)
+            return keep(hub, answer.json.token, answer.json.server?.name, answer.json.device?.role);
         if (answer.status === 200 && answer.json?.status === 'denied')
             throw new Error('denied');
         if (answer.status === 404 || answer.status === 410)
             throw new Error('expired');
         if (answer.status !== 200)
-            await new Promise(resolve => {
-                GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 2, () => {
-                    resolve();
-                    return GLib.SOURCE_REMOVE;
-                });
-            });
+            await wait(2);
     }
-    throw new Error('expired');
+    throw new Error(cancellable?.is_cancelled() ? 'cancelled' : 'expired');
+}
+
+/**
+ * A new hub set up from here (`hub`, a probe in setup) with its setup code: this computer its first device, the owner
+ * named `ownerName`. An older hub, with no /v1/setup, is joined with the code instead (its first code lets in at
+ * once). Resolves to the hub; throws a PROBLEMS key.
+ */
+export async function setupHub(hub, {code, hubName = '', ownerName, ownerEmail = ''}, name = GLib.get_host_name(),
+    cancellable = null) {
+    const answer = await request(session(30), hub.host, hub.port, hub.fingerprint, 'POST', '/v1/setup', {cancellable,
+        body: {proof: proof(code, hub.fingerprint), ...hubName ? {hub_name: hubName} : {}, owner_name: ownerName,
+            ...ownerEmail ? {owner_email: ownerEmail} : {}, name, kind: 'gnome', platform: platform(),
+            app_version: appVersion()}});
+    if (cancellable?.is_cancelled())
+        throw new Error('cancelled');
+    const outcome = setupOutcome(answer.status, answer.json);
+    if (outcome === 'done')
+        return keep(hub, answer.json.token, answer.json.server?.name || answer.json.name || hubName,
+            answer.json.device?.role || answer.json.role || 'owner');
+    if (outcome === 'older')
+        return joinHub(hub, code, null, name, cancellable);
+    throw new Error(outcome);
+}
+
+/** A code asked for by e-mail (the hub answers the same whoever the address is); throws a PROBLEMS key. */
+export async function emailCode(hub, email, cancellable = null) {
+    const answer = await request(session(15), hub.host, hub.port, hub.fingerprint, 'POST', '/v1/email-code',
+        {cancellable, body: {email}});
+    if (answer.status >= 200 && answer.status < 300)
+        return;
+    throw new Error({404: 'notOffered', 405: 'notOffered', 429: 'tooManyTries', 400: 'invalid', 422: 'invalid'}[
+        answer.status] ?? 'notReached');
 }
 
 /** Each of the hub's hosts in turn until one answers: the first answer. */
@@ -423,14 +485,17 @@ export async function remove(id) {
     return answer.status === 200 || answer.status === 404;
 }
 
-/** An owner says yes or no to a device that asks to join. */
-export async function answerJoin(id, allow) {
+/**
+ * An owner says yes or no to a device that asks to join, and whose it is (`whose`: approvalBody's). The hub's status:
+ * 200 done, 400 no such person, 404 or 410 no longer waiting, 0 not reached.
+ */
+export async function answerJoin(id, allow, whose = 'mine') {
     const hub = loadHub();
     if (!hub?.fingerprint)
-        return false;
+        return 0;
     const answer = await atHub(hub, host => request(session(), host, hub.port, hub.fingerprint, 'POST',
-        `/v1/joins/${id}`, {auth: token(), body: {allow}}));
-    return answer.status === 200;
+        `/v1/joins/${encodeURIComponent(id)}`, {auth: token(), body: approvalBody(allow, whose)}));
+    return answer.status;
 }
 
 /** "GNOME 51.1 on Fedora Linux 43", for the hub's list of devices. */

@@ -21,9 +21,8 @@ test('the workspace, onboarding and moving lines of Tasks and Devices are Russia
     assert.equal(tr('Workspace'), 'Рабочее пространство');
     assert.equal(tr('All workspaces'), 'Все рабочие пространства');
     assert.equal(tr('All tasks'), 'Все задачи');
-    assert.equal(tr('Find a hub nearby'), 'Найти хаб поблизости');
-    assert.equal(tr('Use this computer only'), 'Только этот компьютер');
     assert.equal(tr('Tasks made before joining: 3'), 'Задачи, созданные до подключения: 3');
+    assert.equal(tr('On this device: 3'), 'На этом устройстве: 3');
     assert.equal(tr('Moved to the hub: 2'), 'Перенесено на хаб: 2');
     assert.equal(tr('Could not save My day'), 'Не удалось сохранить «Мой день»');
 });
@@ -53,4 +52,56 @@ test('board columns are Russian', () => {
     assert.equal(tr('Delete the column “Doing”?'), 'Удалить столбец “Doing”?');
     assert.equal(tr('Its 3 tasks move to “To do”'), 'Задачи из него (3) перейдут в «To do»');
     assert.equal(tr('Its 1 task moves to “To do”'), 'Задачи из него (1) перейдут в «To do»');
+});
+
+test('the onboarding words are the shared ones, in Russian', () => {
+    const words = [['Hub', 'Хаб'], ['Set up a new hub', 'Настроить новый хаб'], ['Join a hub', 'Подключиться к хабу'],
+        ['Use on this device only', 'Только на этом устройстве'], ['Setup code', 'Код настройки'],
+        ['Code from another device', 'Код с другого устройства'], ['Code by e-mail', 'Код по e-mail'],
+        ['Your name', 'Ваше имя'], ['E-mail (optional)', 'E-mail (необязательно)'], ['Hub name', 'Имя хаба'],
+        ['Workspace', 'Рабочее пространство'], ['Profile', 'Профиль'], ['Allow', 'Разрешить'], ['Deny', 'Отклонить']];
+    for (const [english, russian] of words)
+        assert.equal(tr(english), russian);
+    assert.equal(tr('Welcome to Ondaero'), 'Добро пожаловать в Ondaero');
+    assert.equal(tr('Sign in with Google'), 'Sign in with Google');
+});
+
+test('onboarding lines with a name or a number keep them as given', () => {
+    assert.equal(tr('Laptop wants to join'), 'Laptop хочет подключиться');
+    assert.equal(tr('It shows 123 456. Allow it only if the number on it is the same.'),
+        'На нём показано 123 456. Разрешайте, только если число совпадает.');
+    assert.equal(tr('Confirm on your other device: it shows 123 456'),
+        'Подтвердите на другом устройстве: на нём показано 123 456');
+    assert.equal(tr('Move 4 tasks from this device to the hub?'), 'Перенести на хаб задачи с этого устройства (4)?');
+    assert.equal(tr('Sent to %s'), 'Отправлено на %s');
+    assert.equal(tr('Signed in to %h as %n'), 'Вход в %h выполнен как %n');
+});
+
+test('a device signed in by e-mail or invite is told in Russian, its names kept', () => {
+    assert.equal(tr('New device: Phone'), 'Новое устройство: Phone');
+    assert.equal(tr('As Anna, with a code by e-mail'), 'Как Anna, по коду из e-mail');
+    assert.equal(tr('As Anna, with an invite'), 'Как Anna, по приглашению');
+    assert.equal(tr('This hub is already set up — sign in instead'), 'Этот хаб уже настроен — войдите в него');
+});
+
+test('the onboarding screen of its own is Russian', () => {
+    assert.equal(tr('Your tasks and notes on every device.'), 'Ваши задачи и заметки — на всех устройствах.');
+    assert.equal(tr('Open guide'), 'Открыть инструкцию');
+    assert.equal(tr('Confirm on your other device'), 'Подтвердите на другом устройстве');
+    assert.equal(tr('Waiting for the other device…'), 'Жду другое устройство…');
+    assert.equal(tr('How do you want to sign in?'), 'Как вы хотите войти?');
+    assert.equal(tr('Move'), 'Перенести');
+});
+
+test('Welcome v2 (three ways to start, the Ondaero account, your own server) is Russian; Self-host stays', () => {
+    assert.equal(tr('Only on this device'), 'Только на этом устройстве');
+    assert.equal(tr('Ondaero account'), 'Аккаунт Ondaero');
+    assert.equal(tr('Your own server'), 'Свой сервер');
+    assert.equal(tr('Soon'), 'Скоро');
+    assert.equal(tr('Self-host'), 'Self-host');
+    assert.equal(tr('Use on this device'), 'Использовать на этом устройстве');
+    assert.equal(tr('Connect to my server'), 'Подключиться к своему серверу');
+    assert.equal(tr('Install a new server'), 'Установить новый сервер');
+    assert.equal(tr('Step-by-step guide: Docker, Raspberry Pi or NAS.'),
+        'Пошаговая инструкция: Docker, Raspberry Pi или NAS.');
 });

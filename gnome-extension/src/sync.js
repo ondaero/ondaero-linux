@@ -17,6 +17,7 @@ import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
 import * as Asks from './phoneAsks.js';
 import * as HubLink from './hubLink.js';
+import {formatCheck, keptJoin, pendingJoins} from './onboardingRules.js';
 import * as Transfers from './transfers.js';
 import {mediaMessage, remoteNowPlaying, remoteOnShow, taskActions, taskChanges, timerActions, timerKey,
     timerMessage, focusQuiet} from './syncRules.js';
@@ -79,10 +80,14 @@ export function quietNow() {
 }
 
 export class Sync {
-    /** `daemon`: isled's proxy (daemon.js). */
-    constructor(daemon) {
+    /**
+     * `daemon`: isled's proxy (daemon.js). `onReview(joinId)`: opens Settings on the approval page of a device asking
+     * to join (kept for it in join-review.json).
+     */
+    constructor(daemon, onReview = null) {
         current = this;
         this._daemon = daemon;
+        this._onReview = onReview;
         this._settings = {};
         // The banners as they were before a focus turned them off (only if this turned them off).
         this._bannersWere = null;
@@ -355,9 +360,13 @@ export class Sync {
         case 'join_request':
             this._askJoin(message);
             break;
+        case 'device_signed_in':
+            this._signedIn(message);
+            break;
         case 'join_done':
             this._joinAsks.get(message.join_id)?.destroy();
             this._joinAsks.delete(message.join_id);
+            this._keepJoin(message.join_id, null);
             break;
         case 'settings':
             this._settings = message.data ?? {};
@@ -399,24 +408,61 @@ export class Sync {
         return true;
     }
 
-    /** A device asks to join: this owner is asked, with the number to compare, and the answer goes to the hub. */
+    /** A device came in with no one asked (by an e-mail code or an invite): owners are told, briefly. */
+    _signedIn(message) {
+        const device = typeof message.device === 'object' ? message.device?.name : message.device;
+        const source = MessageTray.getSystemSource();
+        const how = message.via === 'email' ? 'with a code by e-mail' : message.via === 'invite' ? 'with an invite' : '';
+        const notification = new MessageTray.Notification({
+            source,
+            title: `New device: ${device || 'a device'}`,
+            body: how && message.person_name ? `As ${message.person_name}, ${how}` : '',
+            isTransient: true,
+        });
+        source.addNotification(notification);
+    }
+
+    /** The join requests Settings' approval page reads (join-review.json, this user's alone): `request` kept, or gone. */
+    _keepJoin(id, request) {
+        let kept = {};
+        try {
+            kept = JSON.parse(readConfig('join-review.json') || '{}');
+        } catch {}
+        kept = pendingJoins(kept);
+        if (request)
+            kept[id] = keptJoin(request);
+        else if (id in kept)
+            delete kept[id];
+        else
+            return;
+        writeConfig('join-review.json', JSON.stringify(kept));
+    }
+
+    /**
+     * A device asks to join: this owner is told, with the number to compare. Review… opens Settings' approval page,
+     * where whose device it is is chosen; Deny answers at once.
+     */
     _askJoin(request) {
         if (!request.join_id || this._joinAsks.has(request.join_id))
             return;
-        const check = String(request.check ?? '');
+        this._keepJoin(request.join_id, request);
         const source = MessageTray.getSystemSource();
         const notification = new MessageTray.Notification({
             source,
-            title: `\u201C${request.name ?? 'A device'}\u201D asks to join your devices`,
-            body: `It shows ${check.slice(0, 3)} ${check.slice(3)}. Allow it only if the number on it is the same.`,
+            title: `${request.name ?? 'A device'} wants to join`,
+            body: `It shows ${formatCheck(request.check)}. Allow it only if the number on it is the same.`,
             urgency: MessageTray.Urgency.CRITICAL,
             isTransient: false,
         });
         const answer = allow => {
             this._joinAsks.delete(request.join_id);
+            this._keepJoin(request.join_id, null);
             HubLink.answerJoin(request.join_id, allow);
         };
-        notification.addAction('Allow', () => answer(true));
+        if (this._onReview)
+            notification.addAction('Review\u2026', () => this._onReview(request.join_id));
+        else
+            notification.addAction('Allow', () => answer(true));
         notification.addAction('Deny', () => answer(false));
         notification.connect('destroy', () => this._joinAsks.delete(request.join_id));
         this._joinAsks.set(request.join_id, notification);

@@ -37,6 +37,10 @@ export class TasksLink {
         this._planWrites = new Map();
         // The list deletes on the way: request id: list.
         this._listWrites = new Map();
+        // Questions waiting for the hub's word (a profile change, a person invite): request id: {resolve, source}.
+        this._asks = new Map();
+        // Moving the tasks made before joining, asked for before the hub was reached: told how many went.
+        this._moveWanted = null;
         /** 'none' (not joined), 'connecting', 'online', 'removed'. */
         this.status = 'connecting';
         this._session = HubLink.session(10);
@@ -75,6 +79,14 @@ export class TasksLink {
         return Object.values(Rules.stateOf(json).tasks);
     }
 
+    /** The tasks made before joining, open first, then by title; none when not joined. */
+    localTaskList() {
+        if (this.local)
+            return [];
+        return this._localTasks().sort((a, b) => Number(a.done) - Number(b.done) ||
+            String(a.title).localeCompare(String(b.title)));
+    }
+
     /** How many tasks made before joining (this computer only) wait to be moved to the hub; 0 when not joined. */
     localLeft() {
         return this.local ? 0 : this._localTasks().length;
@@ -106,8 +118,79 @@ export class TasksLink {
         return tasks.length;
     }
 
+    /**
+     * moveLocal() as soon as the hub is reached and has said what it has (at once when it is); `then(count)` is told.
+     * Asked right after joining, while this window's line is still on its way.
+     */
+    moveLocalSoon(then) {
+        if (this.online && this.state.lists.length) {
+            then?.(this.moveLocal());
+            return;
+        }
+        this._moveWanted = then ?? (() => {});
+        this.connectNow();
+    }
+
+    /** Reaches for the hub now rather than at the next try (just joined, or left). */
+    connectNow() {
+        // Only between tries: one on its way (or the first, still to come) is left to finish.
+        if (this._destroyed || this._connection || !this._retry)
+            return;
+        GLib.source_remove(this._retry);
+        this._retry = 0;
+        this._connect();
+    }
+
+    /** Who this device's person is, as the hub said: {person_id, name, email?}, or null. */
+    get me() {
+        return this.local ? null : this.state.me;
+    }
+
+    /**
+     * `message` sent with a new request_id, and the hub's answer (the `profile_result` or `team_result` with that id):
+     * {ok, error?, result?}. {ok: false, error: 'offline'} when the hub is not reached; 'timeout' after 15 s (an older
+     * hub drops what it does not know).
+     */
+    ask(message) {
+        if (!this.online)
+            return Promise.resolve({ok: false, error: 'offline'});
+        const id = message.request_id || newId();
+        return new Promise(resolve => {
+            const source = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 15, () => {
+                this._asks.delete(id);
+                resolve({ok: false, error: 'timeout'});
+                return GLib.SOURCE_REMOVE;
+            });
+            this._asks.set(id, {resolve, source});
+            if (!this._send({...message, request_id: id})) {
+                GLib.source_remove(source);
+                this._asks.delete(id);
+                resolve({ok: false, error: 'offline'});
+            }
+        });
+    }
+
+    _answered(message) {
+        const waiting = this._asks.get(message.request_id);
+        if (!waiting)
+            return false;
+        this._asks.delete(message.request_id);
+        GLib.source_remove(waiting.source);
+        waiting.resolve(message);
+        return true;
+    }
+
+    _dropAsks() {
+        for (const {resolve, source} of this._asks.values()) {
+            GLib.source_remove(source);
+            resolve({ok: false, error: 'offline'});
+        }
+        this._asks.clear();
+    }
+
     destroy() {
         this._destroyed = true;
+        this._dropAsks();
         for (const source of [this._first, this._retry, this._saveSource]) {
             if (source)
                 GLib.source_remove(source);
@@ -471,6 +554,7 @@ export class TasksLink {
             this._planGet = null;
             this._planReady = false;
             this._planWrites.clear();
+            this._dropAsks();
             this._setStatus('connecting');
             this._later();
         });
@@ -511,8 +595,26 @@ export class TasksLink {
                 this._onChange?.('list-kept:');
             this._listWrites.clear();
             this._sendListDeletes();
+            if (this._moveWanted) {
+                const then = this._moveWanted;
+                this._moveWanted = null;
+                then(this.moveLocal());
+            }
+            break;
+        case 'me':
+            // This person's name or e-mail changed (here or on another of their devices).
+            state.me = {...state.me ?? {}, person_id: message.person_id ?? state.me?.person_id,
+                name: message.name ?? state.me?.name ?? '', email: message.email ?? null};
+            break;
+        case 'profile_result':
+            // The person as the hub now has them (the `me` to every device follows too).
+            if (message.ok && message.me && typeof message.me === 'object')
+                state.me = {...state.me ?? {}, ...message.me};
+            this._answered(message);
             break;
         case 'team_result':
+            if (this._answered(message))
+                return;
             if (message.request_id === this._planGet && message.op === 'plan_list') {
                 this._planGet = null;
                 if (message.ok && Array.isArray(message.result)) {

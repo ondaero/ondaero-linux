@@ -8,7 +8,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {Controller} from './src/controller.js';
-import {setAppVersion} from './src/hubLink.js';
+import {loadHub, localTasksKept, setAppVersion} from './src/hubLink.js';
+import {welcomeNeeded} from './src/onboardingRules.js';
 import {holdBanners} from './src/notifications.js';
 import * as Russian from './src/ru.js';
 import {TAB_KEYS, applyZoom, wantedZoom} from './src/textSize.js';
@@ -72,6 +73,26 @@ export default class IsleExtension extends Extension {
             // More tabs make the header wider: at a large Text Size it may then fit only smaller.
             ...TAB_KEYS.map(key => [this._settings, this._settings.connect(`changed::${key}`, resize)]),
         ];
+        this._welcomeFirstTime();
+    }
+
+    /**
+     * The first time Ondaero is turned on, with no hub and no choice made: Settings opens on Welcome, once, a moment
+     * after the session has settled (onboardingPage.js).
+     */
+    _welcomeFirstTime() {
+        if (this._locked || !welcomeNeeded({done: this._settings.get_boolean('onboarding-done'),
+            shownBefore: this._settings.get_boolean('welcome-shown'), hub: loadHub(), localTasks: localTasksKept()}))
+            return;
+        this._welcome = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
+            this._welcome = 0;
+            if (!Main.sessionMode.isLocked) {
+                this._settings.set_boolean('welcome-shown', true);
+                this._settings.set_string('prefs-page', 'welcome');
+                this.openPreferences();
+            }
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     /** The screen locked or unlocked: no island on the lock screen, and the one built as it unlocks finds GNOME's
@@ -102,6 +123,9 @@ export default class IsleExtension extends Extension {
         if (this._relanguage)
             GLib.Source.remove(this._relanguage);
         this._relanguage = 0;
+        if (this._welcome)
+            GLib.Source.remove(this._welcome);
+        this._welcome = 0;
         this._controller?.destroy();
         this._controller = null;
         holdBanners(false);

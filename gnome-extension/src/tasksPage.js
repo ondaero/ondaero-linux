@@ -97,8 +97,11 @@ function sameTask(a, b) {
     return plain(a) === plain(b);
 }
 
-/** Builds the Tasks page into the Settings `window`; `settings` hold its own (the view it opens on, done tasks). */
-export function tasksPage(window, settings) {
+/**
+ * Builds the Tasks page into the Settings `window`; `settings` hold its own (the view it opens on, done tasks).
+ * `shared.link` is its line to the hub, for the Devices page, whose `shared.listeners` hear what it hears.
+ */
+export function tasksPage(window, settings, shared = {}) {
     const page = new Adw.PreferencesPage({title: 'Tasks', name: 'tasks', icon_name: 'object-select-symbolic'});
     let view = Rules.openingView(settings.get_string('tasks-opens-on'));
     let views = [];
@@ -111,6 +114,8 @@ export function tasksPage(window, settings) {
     const toast = title => window.add_toast?.(new Adw.Toast({title}));
 
     const link = new TasksLink(what => {
+        for (const listener of shared.listeners ?? [])
+            listener(what);
         if (what === 'planning-failed')
             toast('Could not save My day');
         if (what.startsWith('list-kept:')) {
@@ -169,9 +174,12 @@ export function tasksPage(window, settings) {
         subtitle: 'Changes are kept here and sent once it is', visible: false});
     away.add_prefix(new Gtk.Image({icon_name: 'network-offline-symbolic'}));
     top.add(away);
-    // Tasks made on this computer before it joined a hub: moved there only when asked.
-    const moveRow = new Adw.ActionRow({title: 'Tasks made before joining',
-        subtitle: 'They are on this computer only until you move them to the hub', visible: false});
+    shared.link = link;
+    // Tasks made on this computer before it joined a hub, listed: moved there only when asked.
+    const moveRow = new Adw.ExpanderRow({title: 'On this device',
+        subtitle: 'Made before joining; on this computer only until you move them to the hub', visible: false});
+    let movedRows = [];
+    let movedKey = '';
     const moveButton = new Gtk.Button({label: 'Move to hub', valign: Gtk.Align.CENTER});
     moveButton.connect('clicked', () => {
         const moved = link.moveLocal();
@@ -441,7 +449,18 @@ export function tasksPage(window, settings) {
             : link.status === 'removed' ? 'Join it again in Devices' : 'Changes are kept here and sent once it is';
         const left = link.localLeft();
         moveRow.visible = left > 0;
-        moveRow.title = `Tasks made before joining: ${left}`;
+        moveRow.title = `On this device: ${left}`;
+        const local = link.localTaskList();
+        const localKey = JSON.stringify(local.map(task => [task.id, task.title, task.done]));
+        if (localKey !== movedKey) {
+            movedKey = localKey;
+            for (const row of movedRows)
+                moveRow.remove(row);
+            movedRows = asTyped(() => local.map(task => new Adw.ActionRow({title: task.title || say('Untitled'),
+                subtitle: task.done ? say('Done') : '', use_markup: false, activatable: false})));
+            for (const row of movedRows)
+                moveRow.add_row(row);
+        }
         const list = currentList();
         add.visible = link.status !== 'none' && (!list || canChangeList(state, list));
         const reached = link.online || link.local;
