@@ -6,6 +6,20 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **GNOME: deleting in Tasks.** A task goes from its row (a button, a right-click menu, or Delete on the focused
+  row) or from its page, with a five-second Undo instead of a question; it reaches the hub once the toast is gone,
+  or later while the hub is away. A list's menu has New list, Rename list, Clear completed (with Undo) and Delete
+  list, which says how many tasks go with it; the default list, lists you only view and hubs that cannot delete
+  lists don't offer it.
+- **GNOME: Language in Settings → General** (System, English, Русский): the window and the island switch at once.
+
+### Changed
+
+- **GNOME:** Settings' Island page is now General, with Language at its top (moved from About). Empty views and
+  remove buttons look the same in Tasks and in Settings.
+
 ## [1.8.6] - 2026-12-15
 
 Windows 10 joins Windows 11, hover opens the island every time on Windows, and the small tab opens in one move. On
