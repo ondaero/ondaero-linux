@@ -165,6 +165,21 @@
       <summary>The Settings page to open on next, once</summary>
       <description>The island's Update button sets it to show About, where the update is.</description>
     </key>
+    <key name="tasks-opens-on" type="s">
+      <choices>
+        <choice value="myday"/>
+        <choice value="next7"/>
+        <choice value="all"/>
+      </choices>
+      <default>'myday'</default>
+      <summary>The view Tasks opens on</summary>
+      <description>myday: My day. next7: the next 7 days. all: all tasks.</description>
+    </key>
+    <key name="tasks-show-completed" type="b">
+      <default>true</default>
+      <summary>Show completed tasks</summary>
+      <description>Off: the Done group under My day, All tasks and each list is hidden.</description>
+    </key>
     <key name="open-on" type="s">
       <choices>
         <choice value="hover"/>

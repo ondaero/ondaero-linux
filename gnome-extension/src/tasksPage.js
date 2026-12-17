@@ -96,10 +96,10 @@ function sameTask(a, b) {
     return plain(a) === plain(b);
 }
 
-/** Builds the Tasks page into the Settings `window`. */
-export function tasksPage(window) {
+/** Builds the Tasks page into the Settings `window`; `settings` hold its own (the view it opens on, done tasks). */
+export function tasksPage(window, settings) {
     const page = new Adw.PreferencesPage({title: 'Tasks', name: 'tasks', icon_name: 'object-select-symbolic'});
-    let view = 'myday';
+    let view = Rules.openingView(settings.get_string('tasks-opens-on'));
     let views = [];
     let spaceId = null;
     let spaces = [];
@@ -222,6 +222,42 @@ export function tasksPage(window) {
         css_classes: ['flat'], tooltip_text: say('Add the task')});
     add.add_suffix(addButton);
     top.add(add);
+
+    // The page's own settings, kept by GSettings: the view it opens on (taken at once too) and done tasks shown.
+    const settingsGroup = new Adw.PreferencesGroup({title: 'Settings'});
+    page.add(settingsGroup);
+    const OPENS_ON = [['myday', 'My day'], ['next7', 'Next 7 days'], ['all', 'All tasks']];
+    const opensRow = new Adw.ComboRow({title: 'Opens on', model: Gtk.StringList.new(OPENS_ON.map(([, name]) => say(name)))});
+    settingsGroup.add(opensRow);
+    const completedRow = new Adw.SwitchRow({title: 'Show completed tasks',
+        subtitle: 'Off: the Done group is hidden'});
+    settings.bind('tasks-show-completed', completedRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+    settingsGroup.add(completedRow);
+    const showCompleted = () => settings.get_boolean('tasks-show-completed');
+    let settingOpens = false;
+    const syncOpens = () => {
+        settingOpens = true;
+        opensRow.selected = Math.max(0, OPENS_ON.findIndex(([key]) => key === settings.get_string('tasks-opens-on')));
+        settingOpens = false;
+    };
+    syncOpens();
+    opensRow.connect('notify::selected', () => {
+        const key = OPENS_ON[opensRow.selected]?.[0];
+        if (!settingOpens && key && key !== settings.get_string('tasks-opens-on'))
+            settings.set_string('tasks-opens-on', key);
+    });
+    const opensChanged = settings.connect('changed::tasks-opens-on', () => {
+        syncOpens();
+        view = Rules.openingView(settings.get_string('tasks-opens-on'));
+        views = [];
+        schedule();
+    });
+    const completedChanged = settings.connect('changed::tasks-show-completed', () => schedule());
+    onClose(window, () => {
+        settings.disconnect(opensChanged);
+        settings.disconnect(completedChanged);
+        Gio.Settings.unbind(completedRow, 'active');
+    });
 
     let groups = [];
     const clear = () => {
@@ -389,7 +425,7 @@ export function tasksPage(window) {
                 planned.add(emptyState('Nothing planned for today', 'Add a task here, or put one in My day from its page',
                     'object-select-symbolic'));
             const done = tasks.filter(t => t.done);
-            if (done.length)
+            if (done.length && showCompleted())
                 fillRows(group(`Done ${done.length}`), done, true, '');
         } else if (view === 'week') {
             for (const [day, tasks] of Rules.week(shown, today())) {
@@ -404,7 +440,7 @@ export function tasksPage(window) {
             else
                 all.add(emptyState('No tasks', 'Add one above', 'object-select-symbolic'));
             const done = tasks.filter(t => t.done);
-            if (done.length)
+            if (done.length && showCompleted())
                 fillRows(group(`Done ${done.length}`), done, true, '');
         } else if (list) {
             const tasks = Rules.inList(shown, list.id, true);
@@ -415,7 +451,7 @@ export function tasksPage(window) {
             else
                 open.add(emptyState('No tasks', viewer ? '' : 'Add one above', 'object-select-symbolic'));
             const done = tasks.filter(t => t.done);
-            if (done.length) {
+            if (done.length && showCompleted()) {
                 const doneGroup = group(`Done ${done.length}`);
                 if (!viewer) {
                     const clearDone = new Gtk.Button({label: 'Clear completed', css_classes: ['flat'],
@@ -425,6 +461,11 @@ export function tasksPage(window) {
                 fillRows(doneGroup, done, false, '');
             }
         }
+        // Settings stay last, under the views' groups; a row of theirs keeps the focus it had.
+        const focused = [opensRow, completedRow].find(row => row.has_focus || row.get_focus_child());
+        page.remove(settingsGroup);
+        page.add(settingsGroup);
+        focused?.grab_focus();
         // The focus where Delete left it.
         if (focusNext) {
             shownRows.get(focusNext)?.grab_focus();

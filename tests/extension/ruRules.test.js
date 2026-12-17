@@ -37,3 +37,10 @@ test('deleting tasks and lists, and the language row, are Russian', () => {
     assert.equal(tr('The default list cannot be deleted'), 'Список по умолчанию нельзя удалить');
     assert.equal(tr('General'), 'Общие');
 });
+
+test('the settings of the Tasks page are Russian', () => {
+    assert.equal(tr('Settings'), 'Настройки');
+    assert.equal(tr('Opens on'), 'Открывать сначала');
+    assert.equal(tr('Show completed tasks'), 'Показывать выполненные задачи');
+    assert.equal(tr('Off: the Done group is hidden'), 'Если выключено, группа «Готово» скрыта');
+});

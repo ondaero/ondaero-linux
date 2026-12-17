@@ -14,6 +14,8 @@ All notable changes to Isle are listed here. The format follows
   list, which says how many tasks go with it; the default list, lists you only view and hubs that cannot delete
   lists don't offer it.
 - **GNOME: Language in Settings → General** (System, English, Русский): the window and the island switch at once.
+- **GNOME: Tasks settings**, kept between openings, at the bottom of the Tasks page: which view Tasks opens on (My
+  day, Next 7 days, All tasks) and whether completed tasks show. Both apply at once.
 
 ### Changed
 

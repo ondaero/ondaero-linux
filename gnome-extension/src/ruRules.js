@@ -4225,6 +4225,18 @@ const LINES = new Map([
 [
 "Add one above",
 "Добавьте задачу выше"
+],
+[
+"Opens on",
+"Открывать сначала"
+],
+[
+"Show completed tasks",
+"Показывать выполненные задачи"
+],
+[
+"Off: the Done group is hidden",
+"Если выключено, группа «Готово» скрыта"
 ]
 ]);
 

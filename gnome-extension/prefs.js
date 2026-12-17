@@ -68,7 +68,7 @@ export default class IslePreferences extends ExtensionPreferences {
                 patchForSettings();
             // Tasks first: one window for the hub's tasks and Ondaero's settings.
             pages = [
-                tasksPage(window),
+                tasksPage(window, settings),
                 this._islandPage(settings, window),
                 this._pagesPage(settings, window),
                 this._alertsPage(settings),

@@ -334,3 +334,10 @@ test('a plan answer for an older choice does not settle a newer one made since',
     R.heardPlanSet(state, 't', '2026-12-17', true);
     assert.deepEqual(state.planPending, {t: null});
 });
+
+test('Tasks opens on the view Settings names, My day for one it does not know', () => {
+    assert.equal(R.openingView('myday'), 'myday');
+    assert.equal(R.openingView('next7'), 'week');
+    assert.equal(R.openingView('all'), 'all');
+    assert.equal(R.openingView('someday'), 'myday');
+});

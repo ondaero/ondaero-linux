@@ -579,3 +579,11 @@ export function settleListDeletes(state) {
     }
     return back;
 }
+
+/** The views Tasks may open on, as `tasks-opens-on` names them, with the page's own keys. */
+const OPENING_VIEWS = new Map([['myday', 'myday'], ['next7', 'week'], ['all', 'all']]);
+
+/** The view Tasks opens on for `choice` (`tasks-opens-on`): My day for one it does not know. */
+export function openingView(choice) {
+    return OPENING_VIEWS.get(choice) ?? 'myday';
+}
