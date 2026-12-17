@@ -4479,6 +4479,42 @@ const LINES = new Map([
 "Оставить на этом устройстве"
 ],
 [
+"Your tasks and notes on every device.",
+"Ваши задачи и заметки — на всех устройствах."
+],
+[
+"Open guide",
+"Открыть инструкцию"
+],
+[
+"Hubs on this network",
+"Хабы в этой сети"
+],
+[
+"How do you want to sign in?",
+"Как вы хотите войти?"
+],
+[
+"Confirm on your other device",
+"Подтвердите на другом устройстве"
+],
+[
+"On your other device, allow this computer if it shows the same number:",
+"На другом устройстве разрешите этот компьютер, если там показано то же число:"
+],
+[
+"Waiting for the other device…",
+"Жду другое устройство…"
+],
+[
+"A code is sent to the e-mail of your profile on this hub.",
+"Код придёт на e-mail вашего профиля на этом хабе."
+],
+[
+"Move",
+"Перенести"
+],
+[
 "Move",
 "Перенести"
 ],

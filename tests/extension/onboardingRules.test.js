@@ -149,3 +149,16 @@ test('an invite link with no hosts gets this device\'s address for the hub', () 
     assert.equal(R.parseJoinLink(R.linkWithHosts(`ondaero://join?c=ABCDEFGHJKLM&fp=${fp}&a=`, ['h.example'])).hosts[0],
         'h.example');
 });
+
+test('the onboarding window leaves for Tasks with a choice made; Cancel leaves it unmade, on Devices', () => {
+    for (const how of ['local', 'done', 'move', 'keep'])
+        assert.deepEqual(R.welcomeExit(how), {done: true, page: 'tasks'});
+    assert.deepEqual(R.welcomeExit('cancel'), {done: false, page: ''});
+});
+
+test('Done asks about moving tasks only when there are some', () => {
+    assert.equal(R.movePrompt(0), '');
+    assert.equal(R.movePrompt(undefined), '');
+    assert.equal(R.movePrompt(1), 'Move 1 task from this device to the hub?');
+    assert.equal(R.movePrompt(4), 'Move 4 tasks from this device to the hub?');
+});

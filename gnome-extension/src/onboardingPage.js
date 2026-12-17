@@ -2,14 +2,17 @@
 
 // Getting onto a hub, in Settings (ondaero onboarding-spec.md, C1–C7): Welcome and its steps (this computer only, join
 // a hub, set up a new hub), found on the network or by address, set up with the setup code or joined with a code from
-// another device, an invite or an e-mail; then, once, moving the tasks made before. And the approval page a device
-// asking to join opens from its notification (Review…), where whose device it is is chosen. Each is a page over
-// Devices (window.push_subpage). Settings' process only; the rules are in onboardingRules.js.
+// another device, an invite or an e-mail; then, once, moving the tasks made before: a screen of its own over the whole
+// window, each step a page with Back. And the approval page a device asking to join opens from its notification
+// (Review…), where whose device it is is chosen, over Devices. Both window.push_subpage. Settings' process only; the
+// rules are in onboardingRules.js.
 
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
+import Pango from 'gi://Pango';
 
 import * as HubLink from './hubLink.js';
 import * as R from './onboardingRules.js';
@@ -112,69 +115,92 @@ function row(title, subtitle, iconName, then) {
     return made;
 }
 
-/**
- * Welcome (C1) and the steps after it, over Devices. `shared.link` is the Tasks page's line (moving the tasks made
- * before), `shared.hubChanged()` draws Devices again once joined. `settings`' onboarding-done says a choice was made.
- */
-export function openWelcome(window, settings, shared = {}) {
-    const {body, header, navigation} = subpage('Welcome');
-    const toast = title => window.add_toast?.(new Adw.Toast({title}));
-    let groups = [];
-    let cancellable = null;
-    const history = [];
-    const add = group => {
-        body.add(group);
-        groups.push(group);
-        return group;
+/** The extension's icon for Welcome's hero (isle-logo.png beside prefs.js); null when it can't be read. */
+function logoTexture(path) {
+    if (!path)
+        return null;
+    try {
+        return Gdk.Texture.new_from_file(Gio.File.new_for_path(GLib.build_filenamev([path, 'isle-logo.png'])));
+    } catch {
+        return null;
+    }
+}
+
+/** One step of the onboarding: a navigation page with its header (Back from the steps' own view) and a page to fill. */
+function stepPage(title, back = true) {
+    const body = new Adw.PreferencesPage();
+    const view = new Adw.ToolbarView({content: body});
+    view.add_top_bar(new Adw.HeaderBar({show_back_button: back}));
+    const page = new Adw.NavigationPage({title: say(title), child: view, can_pop: back});
+    return {page, body, view};
+}
+
+/** A step's main button, large and centred, with a line above it saying how it goes (an error, what happens). */
+function primaryArea(label) {
+    const group = new Adw.PreferencesGroup();
+    const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 12, margin_top: 12});
+    const status = new Gtk.Label({label: '', wrap: true, justify: Gtk.Justification.CENTER, visible: false,
+        css_classes: ['dim-label']});
+    const button = new Gtk.Button({label, halign: Gtk.Align.CENTER, css_classes: ['pill', 'suggested-action']});
+    box.append(status);
+    box.append(button);
+    group.add(box);
+    const tell = (text, busy = false) => {
+        status.label = text ?? '';
+        status.visible = Boolean(text);
+        button.sensitive = !busy;
     };
+    return {group, button, status, tell};
+}
+
+/**
+ * Welcome (C1) and the steps after it, as a screen of their own: one page over the whole Settings window (no page
+ * list, no other pages), holding a navigation view of its own whose pages are the steps, each with its header, Back
+ * and title. It leaves (Use on this device only, Done, Move or Keep) for Settings on Tasks, or with `cancel` (opened
+ * from Devices) back to Devices; a window closed meanwhile opens on Settings next time (prefs-page is read once).
+ * `shared.link` is the Tasks page's line (moving the tasks made before), `shared.hubChanged()` draws Devices again
+ * once joined, `shared.path` is where the extension's icon is. `settings`' onboarding-done says a choice was made.
+ */
+export function openWelcome(window, settings, shared = {}, {cancel = false} = {}) {
+    const toast = title => window.add_toast?.(new Adw.Toast({title}));
+    const steps = new Adw.NavigationView();
+    const screen = new Adw.NavigationPage({title: say('Welcome'), child: steps, can_pop: false});
+    let cancellable = null;
     const stop = () => {
         cancellable?.cancel();
         cancellable = null;
     };
-    const clear = () => {
-        stop();
-        for (const group of groups)
-            body.remove(group);
-        groups = [];
-    };
-    const back = new Gtk.Button({icon_name: 'go-previous-symbolic', tooltip_text: say('Back')});
-    header.pack_start(back);
-    const go = (step, ...args) => {
-        history.push([step, args]);
-        clear();
-        step(...args);
-    };
-    back.connect('clicked', () => {
-        history.pop();
-        const previous = history.pop();
-        if (previous)
-            go(previous[0], ...previous[1]);
-        else
-            window.pop_subpage();
-    });
-    navigation.connect('hidden', clear);
-    onClose(window, stop);
     const started = () => {
         stop();
         cancellable = new Gio.Cancellable();
         return cancellable;
     };
-    // A row saying how it goes (an error, a number to compare), with the step's button.
-    const statusRow = (label, css = ['suggested-action']) => {
-        const status = new Adw.ActionRow({title: '', visible: true});
-        const button = new Gtk.Button({label, valign: Gtk.Align.CENTER, css_classes: css});
-        status.add_suffix(button);
-        const tell = (title, busy = false) => {
-            status.title = title ?? '';
-            button.sensitive = !busy;
-        };
-        return {status, button, tell};
+    // Back (or Escape, or a swipe) from a step gives up what it was doing: a join waiting for the other device too.
+    steps.connect('popped', stop);
+    onClose(window, stop);
+    let left = false;
+    const leave = how => {
+        if (left)
+            return;
+        left = true;
+        stop();
+        const exit = R.welcomeExit(how);
+        if (exit.done)
+            settings.set_boolean('onboarding-done', true);
+        window.pop_subpage();
+        if (exit.page)
+            window.visible_page_name = exit.page;
+    };
+    // The next step: what the one before started gives way, then its page goes on top.
+    const go = (step, ...args) => {
+        stop();
+        steps.push(step(...args));
     };
 
     // The hub chosen: its name, address and (Advanced) the certificate it showed.
-    const hubHeader = (hub, title) => {
-        const group = add(asTyped(() => new Adw.PreferencesGroup({title: say(title),
-            description: `${hub.name} • ${R.addressOf(hub.host, hub.port)}`})));
+    const hubHeader = (body, hub) => {
+        const group = asTyped(() => new Adw.PreferencesGroup({title: hub.name,
+            description: R.addressOf(hub.host, hub.port)}));
         const advanced = new Adw.ExpanderRow({title: 'Advanced', subtitle: 'For checking that this is your hub'});
         const fingerprint = new Adw.ActionRow({title: 'Certificate fingerprint', subtitle_selectable: true,
             css_classes: ['property']});
@@ -183,29 +209,40 @@ export function openWelcome(window, settings, shared = {}) {
         });
         advanced.add_row(fingerprint);
         group.add(advanced);
+        body.add(group);
         return group;
     };
 
+    // C1: the extension's icon, its name and one line, then the three choices as large cards.
     const welcome = () => {
-        const intro = add(new Adw.PreferencesGroup());
-        intro.add(emptyState('Welcome to Ondaero', 'Tasks, notes and your devices, in sync.',
-            'emblem-synchronizing-symbolic'));
-        const choices = add(new Adw.PreferencesGroup());
-        choices.add(row('Use on this device only', 'Everything stays here. You can connect a hub later.',
-            'computer-symbolic', () => {
-                settings.set_boolean('onboarding-done', true);
-                window.pop_subpage();
-                window.visible_page_name = 'tasks';
-            }));
-        choices.add(row('Join a hub', 'Sign in to a hub you or your family already use.', 'network-workgroup-symbolic',
+        const header = new Adw.HeaderBar({show_title: false});
+        if (cancel) {
+            const back = new Gtk.Button({label: 'Cancel'});
+            back.connect('clicked', () => leave('cancel'));
+            header.pack_start(back);
+        }
+        const cards = new Gtk.ListBox({selection_mode: Gtk.SelectionMode.NONE, css_classes: ['boxed-list']});
+        cards.append(row('Use on this device only', 'Everything stays here. You can connect a hub later.',
+            'computer-symbolic', () => leave('local')));
+        cards.append(row('Join a hub', 'Sign in to a hub you or your family already use.', 'network-workgroup-symbolic',
             () => go(find, 'join')));
-        choices.add(row('Set up a new hub', 'Run Ondaero Hub on a home server, a Raspberry Pi or a NAS.',
+        cards.append(row('Set up a new hub', 'Run Ondaero Hub on a home server, a Raspberry Pi or a NAS.',
             'network-server-symbolic', () => go(install)));
+        const logo = logoTexture(shared.path);
+        const hero = new Adw.StatusPage({title: 'Welcome to Ondaero', description: 'Your tasks and notes on every device.',
+            ...logo ? {paintable: logo} : {icon_name: 'emblem-synchronizing-symbolic'},
+            child: new Adw.Clamp({maximum_size: 440, child: cards}), vexpand: true});
+        const view = new Adw.ToolbarView({content: hero});
+        view.add_top_bar(header);
+        return new Adw.NavigationPage({title: say('Welcome'), child: view, can_pop: false});
     };
 
+    // C1: running a hub of one's own, in three steps; then finding it.
     const install = () => {
-        const group = add(new Adw.PreferencesGroup({title: 'Set up a new hub',
-            description: 'On the computer that will be the hub, with Docker installed:'}));
+        const {page, body} = stepPage('Set up a new hub');
+        const group = new Adw.PreferencesGroup({title: 'Set up a new hub',
+            description: 'On the computer that will be the hub, with Docker installed:'});
+        body.add(group);
         const step = (title, command, copy) => {
             const made = asTyped(() => new Adw.ActionRow({title: say(title), subtitle: command, subtitle_selectable: true,
                 use_markup: false}));
@@ -216,43 +253,44 @@ export function openWelcome(window, settings, shared = {}) {
         step('1. Get Ondaero Hub', GET_HUB, false);
         step('2. Start it', START_HUB, true);
         step('3. Find the setup code in its log', HUB_LOG, false);
-        const readme = new Adw.ActionRow({title: 'Hub instructions', subtitle: 'Other ways to run it, and updates',
+        const guide = new Adw.ActionRow({title: 'Open guide', subtitle: 'Other ways to run it, and updates',
             activatable: true});
-        readme.add_suffix(new Gtk.Image({icon_name: 'adw-external-link-symbolic'}));
-        readme.connect('activated', () => new Gtk.UriLauncher({uri: HUB_README}).launch(window, null, null));
-        group.add(readme);
-        const next = add(new Adw.PreferencesGroup());
-        const {status, button} = statusRow('Continue');
-        status.title = 'Is the hub running?';
+        guide.add_suffix(new Gtk.Image({icon_name: 'adw-external-link-symbolic'}));
+        guide.connect('activated', () => new Gtk.UriLauncher({uri: HUB_README}).launch(window, null, null));
+        group.add(guide);
+        const {group: end, button, tell} = primaryArea('Continue');
+        tell('Is the hub running?');
         button.connect('clicked', () => go(find, 'setup'));
-        next.add(status);
+        body.add(end);
+        return page;
     };
 
     // C2: hubs found on this network, or an address, or a pasted link.
     const find = mode => {
-        const found = add(new Adw.PreferencesGroup({title: 'Find your hub',
-            description: 'Hubs on this network are listed here.'}));
-        const again = new Gtk.Button({icon_name: 'view-refresh-symbolic', valign: Gtk.Align.CENTER,
-            css_classes: ['flat'], tooltip_text: say('Search again')});
+        const {page, body} = stepPage('Find your hub');
+        const found = new Adw.PreferencesGroup({title: 'Hubs on this network'});
+        body.add(found);
+        const again = new Gtk.Button({label: 'Search again', valign: Gtk.Align.CENTER, css_classes: ['flat']});
         found.set_header_suffix(again);
         let rows = [];
-        const typed = add(new Adw.PreferencesGroup({title: 'Enter address',
+        const typed = new Adw.PreferencesGroup({title: 'Enter address',
             description: 'A host, host:port or https://host (port 47801 unless you changed it), or a link from ' +
-                'another device.'}));
-        const address = new Adw.EntryRow({title: 'Address or link', show_apply_button: true});
+                'another device.'});
+        body.add(typed);
+        const address = new Adw.EntryRow({title: 'Address or link'});
         typed.add(address);
-        const status = new Adw.ActionRow({title: '', visible: false});
-        typed.add(status);
+        const {group: end, button, tell} = primaryArea('Continue');
+        body.add(end);
 
         // A hub reached (`probing` one): set up if it is new, else signed in to; with a link, joined with its code.
         const reach = async (probing, link = null) => {
             const current = started();
-            status.visible = true;
-            status.title = 'Asking the hub\u2026';
+            tell('Asking the hub…', true);
             try {
                 const hub = await probing(current);
                 if (current !== cancellable)
                     return;
+                tell('');
                 if (link)
                     go(code, hub, 'device', link.code);
                 else if (hub.setup)
@@ -260,19 +298,15 @@ export function openWelcome(window, settings, shared = {}) {
                 else
                     go(signIn, hub, mode === 'setup' ? 'This hub is already set up. Sign in to it.' : '');
             } catch (e) {
-                if (current !== cancellable)
-                    return;
-                const words = problem(e);
-                status.visible = Boolean(words);
-                status.title = words ?? '';
+                if (current === cancellable)
+                    tell(problem(e));
             }
         };
         const typedIn = () => {
             const text = address.text.trim();
             const link = R.parseJoinLink(text);
             if (!text) {
-                status.visible = true;
-                status.title = 'Enter the hub\u2019s address first';
+                tell('Enter the hub’s address first');
             } else if (link) {
                 reach(current => HubLink.probeAny(link.hosts.map(host => ({host, port: link.port})), link.fingerprint,
                     current), link);
@@ -280,10 +314,12 @@ export function openWelcome(window, settings, shared = {}) {
                 reach(current => HubLink.probeAddress(text, current));
             }
         };
-        address.connect('apply', typedIn);
+        button.connect('clicked', typedIn);
         address.connect('entry-activated', typedIn);
 
+        let searching = 0;
         const search = async () => {
+            const round = ++searching;
             for (const made of rows)
                 found.remove(made);
             const looking = new Adw.ActionRow({title: 'Looking for hubs…'});
@@ -292,8 +328,8 @@ export function openWelcome(window, settings, shared = {}) {
             found.add(looking);
             again.sensitive = false;
             const hubs = (await HubLink.discover()).map(R.foundHub);
-            // Gone meanwhile (Back, another step): nothing to draw into.
-            if (!groups.includes(found))
+            // Searched again meanwhile: that round draws the list.
+            if (round !== searching)
                 return;
             again.sensitive = true;
             found.remove(looking);
@@ -319,25 +355,28 @@ export function openWelcome(window, settings, shared = {}) {
         };
         again.connect('clicked', search);
         search();
+        return page;
     };
 
     // C3: a hub in setup, set up from here.
     const setup = hub => {
-        hubHeader(hub, 'Set up a new hub');
-        const form = add(new Adw.PreferencesGroup({description: 'The setup code is shown in the hub’s log: ' +
-            `${HUB_LOG}`}));
+        const {page, body} = stepPage('Set up a new hub');
+        hubHeader(body, hub);
+        const form = new Adw.PreferencesGroup({description: 'The setup code is shown in the hub’s log: ' +
+            `${HUB_LOG}`});
+        body.add(form);
         const codeRow = new Adw.EntryRow({title: 'Setup code'});
         const name = new Adw.EntryRow({title: 'Your name'});
         const realName = GLib.get_real_name();
         if (realName && realName !== 'Unknown')
-            name.text = realName;
+            asTyped(() => (name.text = realName));
         const email = new Adw.EntryRow({title: 'E-mail (optional)', input_purpose: Gtk.InputPurpose.EMAIL});
-        const hubName = new Adw.EntryRow({title: 'Hub name', text: hub.name});
+        const hubName = new Adw.EntryRow({title: 'Hub name'});
+        asTyped(() => (hubName.text = hub.name));
         for (const made of [codeRow, name, email, hubName])
             form.add(made);
-        const end = add(new Adw.PreferencesGroup());
-        const {status, button, tell} = statusRow('Set up');
-        end.add(status);
+        const {group: end, button, tell} = primaryArea('Set up');
+        body.add(end);
         const submit = async () => {
             if (R.codeKind(codeRow.text) !== 'device') {
                 tell('Type the 12-letter setup code');
@@ -354,10 +393,11 @@ export function openWelcome(window, settings, shared = {}) {
                 const kept = await HubLink.setupHub(hub, {code: codeRow.text, hubName: hubName.text.trim().slice(0, 40),
                     ownerName: fields.name, ownerEmail: fields.email}, deviceName(), current);
                 if (current === cancellable)
-                    go(done, kept);
+                    done(kept);
             } catch (e) {
                 if (current !== cancellable)
                     return;
+                tell('');
                 // Someone set it up meanwhile (another device was first): signing in is what is left.
                 if (e.message === 'alreadySetUp')
                     go(signIn, hub, HubLink.PROBLEMS.alreadySetUp);
@@ -367,12 +407,15 @@ export function openWelcome(window, settings, shared = {}) {
         };
         button.connect('clicked', submit);
         codeRow.connect('entry-activated', submit);
+        return page;
     };
 
     // C4: an existing hub, and how to sign in to it.
     const signIn = (hub, note = '') => {
-        hubHeader(hub, 'Join a hub');
-        const choices = add(new Adw.PreferencesGroup({description: note}));
+        const {page, body} = stepPage('Join a hub');
+        hubHeader(body, hub);
+        const choices = new Adw.PreferencesGroup({title: 'How do you want to sign in?', description: note});
+        body.add(choices);
         for (const choice of R.signInChoices(hub)) {
             if (choice === 'device') {
                 choices.add(row('Code from another device', 'On a device already connected, open Devices → ' +
@@ -385,20 +428,47 @@ export function openWelcome(window, settings, shared = {}) {
                     'you.', 'contact-new-symbolic', () => go(code, hub, 'invited', '')));
             }
         }
+        return page;
+    };
+
+    // While another device is asked: the number it shows, large, to compare. Back gives up the join.
+    const waitingPage = check => {
+        const {page, body} = stepPage('Confirm on your other device');
+        const group = new Adw.PreferencesGroup();
+        body.add(group);
+        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 18, margin_top: 24,
+            margin_bottom: 24});
+        box.append(new Gtk.Label({label: 'On your other device, allow this computer if it shows the same number:',
+            wrap: true, justify: Gtk.Justification.CENTER}));
+        const attributes = new Pango.AttrList();
+        attributes.insert(Pango.attr_scale_new(3));
+        attributes.insert(Pango.attr_weight_new(Pango.Weight.BOLD));
+        const number = asTyped(() => new Gtk.Label({label: R.formatCheck(check), selectable: true, attributes,
+            css_classes: ['numeric', 'accent']}));
+        box.append(number);
+        const waiting = new Gtk.Box({spacing: 8, halign: Gtk.Align.CENTER});
+        waiting.append(new Gtk.Spinner({spinning: true}));
+        waiting.append(new Gtk.Label({label: 'Waiting for the other device…', css_classes: ['dim-label']}));
+        box.append(waiting);
+        group.add(box);
+        const show = next => asTyped(() => (number.label = R.formatCheck(next)));
+        return {page, show};
     };
 
     // A 12-letter code or a pasted link: another device's (someone says yes there) or an invite's (in at once).
     const code = (hub, kind, given) => {
-        hubHeader(hub, kind === 'invited' ? 'I was invited' : 'Code from another device');
-        const form = add(new Adw.PreferencesGroup({description: kind === 'invited'
+        const {page, body} = stepPage(kind === 'invited' ? 'I was invited' : 'Code from another device');
+        hubHeader(body, hub);
+        const form = new Adw.PreferencesGroup({description: kind === 'invited'
             ? 'Type the code from your invite, or paste its link.'
             : 'On a device already connected, open Devices → Add a device. Type the 12-letter code it shows, or ' +
-                'paste its link.'}));
-        const entry = new Adw.EntryRow({title: 'Code or link', text: given});
+                'paste its link.'});
+        body.add(form);
+        const entry = new Adw.EntryRow({title: 'Code or link'});
+        asTyped(() => (entry.text = given));
         form.add(entry);
-        const end = add(new Adw.PreferencesGroup());
-        const {status, button, tell} = statusRow('Join');
-        end.add(status);
+        const {group: end, button, tell} = primaryArea('Join');
+        body.add(end);
         const submit = async () => {
             const link = R.parseJoinLink(entry.text);
             if (link && link.fingerprint !== hub.fingerprint) {
@@ -412,13 +482,91 @@ export function openWelcome(window, settings, shared = {}) {
             }
             const current = started();
             tell('Joining…', true);
+            let waiting = null;
             try {
                 const kept = await HubLink.joinHub(hub, typed, check => {
-                    if (current === cancellable)
-                        tell(`Confirm on your other device: it shows ${R.formatCheck(check)}`, true);
+                    if (current !== cancellable)
+                        return;
+                    if (waiting) {
+                        waiting.show(check);
+                    } else {
+                        waiting = waitingPage(check);
+                        steps.push(waiting.page);
+                    }
                 }, deviceName(), current);
                 if (current === cancellable)
-                    go(done, kept);
+                    done(kept);
+            } catch (e) {
+                if (current !== cancellable)
+                    return;
+                const words = problem(e);
+                // Said no, or gave up: back on the code's page, which says why.
+                if (waiting)
+                    steps.pop_to_page(page);
+                tell(words);
+            }
+        };
+        button.connect('clicked', submit);
+        entry.connect('entry-activated', submit);
+        if (given)
+            submit();
+        return page;
+    };
+
+    // A code by e-mail: the e-mail first, then (its own page) the code sent to it.
+    const byEmail = hub => {
+        const {page, body} = stepPage('Code by e-mail');
+        hubHeader(body, hub);
+        const form = new Adw.PreferencesGroup({description: 'A code is sent to the e-mail of your profile on this hub.'});
+        body.add(form);
+        const email = new Adw.EntryRow({title: 'E-mail', input_purpose: Gtk.InputPurpose.EMAIL});
+        form.add(email);
+        const {group: end, button, tell} = primaryArea('Send code');
+        body.add(end);
+        const send = async () => {
+            if (!R.emailValid(email.text)) {
+                tell('Check the e-mail');
+                return;
+            }
+            const address = email.text.trim().toLowerCase();
+            const current = started();
+            tell('Sending…', true);
+            try {
+                await HubLink.emailCode(hub, address, current);
+                if (current !== cancellable)
+                    return;
+                tell('');
+                go(emailCode, hub, address);
+            } catch (e) {
+                if (current === cancellable)
+                    tell(problem(e));
+            }
+        };
+        button.connect('clicked', send);
+        email.connect('entry-activated', send);
+        return page;
+    };
+
+    const emailCode = (hub, address) => {
+        const {page, body} = stepPage('Code by e-mail');
+        const form = asTyped(() => new Adw.PreferencesGroup({title: address,
+            description: say('If this e-mail belongs to someone on this hub, a code is on its way')}));
+        body.add(form);
+        const entry = new Adw.EntryRow({title: 'Code by e-mail'});
+        form.add(entry);
+        const {group: end, button, tell} = primaryArea('Sign in');
+        body.add(end);
+        const submit = async () => {
+            if (R.codeKind(entry.text) !== 'email') {
+                tell('Type the 8-letter code from the e-mail');
+                return;
+            }
+            const current = started();
+            tell('Signing in…', true);
+            try {
+                const kept = await HubLink.joinHub(hub, entry.text, null, deviceName(), current);
+                if (current === cancellable)
+                    done(kept);
             } catch (e) {
                 if (current === cancellable)
                     tell(problem(e));
@@ -426,112 +574,49 @@ export function openWelcome(window, settings, shared = {}) {
         };
         button.connect('clicked', submit);
         entry.connect('entry-activated', submit);
-        if (given)
-            submit();
+        return page;
     };
 
-    // A code by e-mail: asked for, then typed.
-    const byEmail = hub => {
-        hubHeader(hub, 'Code by e-mail');
-        const form = add(new Adw.PreferencesGroup());
-        const email = new Adw.EntryRow({title: 'E-mail', input_purpose: Gtk.InputPurpose.EMAIL});
-        form.add(email);
-        const ask = statusRow('Send code', []);
-        form.add(ask.status);
-        const second = add(new Adw.PreferencesGroup({visible: false}));
-        const entry = new Adw.EntryRow({title: 'Code by e-mail'});
-        second.add(entry);
-        const signInRow = statusRow('Sign in');
-        second.add(signInRow.status);
-        const send = async () => {
-            if (!R.emailValid(email.text)) {
-                ask.tell('Check the e-mail');
-                return;
-            }
-            const current = started();
-            ask.tell('Sending…', true);
-            try {
-                await HubLink.emailCode(hub, email.text.trim().toLowerCase(), current);
-                if (current !== cancellable)
-                    return;
-                ask.tell('If this e-mail belongs to someone on this hub, a code is on its way');
-                ask.button.label = 'Send again';
-                second.visible = true;
-                entry.grab_focus();
-            } catch (e) {
-                if (current === cancellable)
-                    ask.tell(problem(e));
-            }
-        };
-        const submit = async () => {
-            if (R.codeKind(entry.text) !== 'email') {
-                signInRow.tell('Type the 8-letter code from the e-mail');
-                return;
-            }
-            const current = started();
-            signInRow.tell('Signing in…', true);
-            try {
-                const kept = await HubLink.joinHub(hub, entry.text, null, deviceName(), current);
-                if (current === cancellable)
-                    go(done, kept);
-            } catch (e) {
-                if (current === cancellable)
-                    signInRow.tell(problem(e));
-            }
-        };
-        ask.button.connect('clicked', send);
-        email.connect('entry-activated', send);
-        signInRow.button.connect('clicked', submit);
-        entry.connect('entry-activated', submit);
-    };
-
-    // C5: connected; once, whether the tasks made here before go to the hub.
+    // C5: connected; once, whether the tasks made here before go to the hub. Then Settings, on Tasks.
     const done = kept => {
-        history.length = 0;
-        back.visible = false;
+        stop();
         settings.set_boolean('onboarding-done', true);
         shared.hubChanged?.();
         shared.link?.connectNow();
-        const intro = add(new Adw.PreferencesGroup());
-        intro.add(asTyped(() => emptyState(say('Connected to %s.').replace('%s', kept.name || 'Ondaero Hub'),
+        const {page, body} = stepPage('Connected', false);
+        const top = new Adw.PreferencesGroup();
+        body.add(top);
+        top.add(asTyped(() => emptyState(say('Connected to %s.').replace('%s', kept.name || 'Ondaero Hub'),
             say('This computer syncs with your other devices now.'), 'emblem-ok-symbolic')));
-        const end = add(new Adw.PreferencesGroup());
-        const buttons = new Gtk.Box({spacing: 12, halign: Gtk.Align.CENTER});
-        const tasks = new Gtk.Button({label: 'Open tasks', css_classes: ['pill']});
-        const finish = new Gtk.Button({label: 'Done', css_classes: ['pill', 'suggested-action']});
-        tasks.connect('clicked', () => {
-            window.pop_subpage();
-            window.visible_page_name = 'tasks';
-        });
-        finish.connect('clicked', () => window.pop_subpage());
-        buttons.append(tasks);
-        buttons.append(finish);
+        const prompt = shared.link ? R.movePrompt(HubLink.localTasksKept()) : '';
+        const end = new Adw.PreferencesGroup({title: prompt,
+            description: prompt ? 'Keep leaves them on this computer, in the On this device list of Tasks.' : ''});
+        body.add(end);
+        const buttons = new Gtk.Box({spacing: 12, halign: Gtk.Align.CENTER, margin_top: 12});
         end.add(buttons);
-
-        const count = HubLink.localTasksKept();
-        if (!count || !shared.link)
-            return;
-        const dialog = new Adw.AlertDialog({
-            heading: count === 1 ? 'Move 1 task from this device to the hub?'
-                : `Move ${count} tasks from this device to the hub?`,
-            body: 'Keep leaves them on this computer, in the On this device list of Tasks.',
-        });
-        dialog.add_response('keep', 'Keep on this device');
-        dialog.add_response('move', 'Move');
-        dialog.set_response_appearance('move', Adw.ResponseAppearance.SUGGESTED);
-        dialog.set_default_response('move');
-        dialog.set_close_response('keep');
-        dialog.connect('response', (_dialog, response) => {
-            if (response !== 'move')
-                return;
-            shared.link.moveLocalSoon(moved => toast(moved ? `Moved to the hub: ${moved}`
-                : 'No list on the hub takes them. Move them later from Tasks'));
-        });
-        dialog.present(window);
+        const button = (label, how, suggested) => {
+            const made = new Gtk.Button({label, css_classes: suggested ? ['pill', 'suggested-action'] : ['pill']});
+            made.connect('clicked', () => {
+                if (how === 'move') {
+                    shared.link.moveLocalSoon(moved => toast(moved ? `Moved to the hub: ${moved}`
+                        : 'No list on the hub takes them. Move them later from Tasks'));
+                }
+                leave(how);
+            });
+            buttons.append(made);
+        };
+        if (prompt) {
+            button('Keep on this device', 'keep', false);
+            button('Move', 'move', true);
+        } else {
+            button('Done', 'done', true);
+        }
+        // Nothing to go back to: the steps before are done with.
+        steps.replace([page]);
     };
 
-    go(welcome);
-    window.push_subpage(navigation);
+    steps.replace([welcome()]);
+    window.push_subpage(screen);
 }
 
 /** The join request `joinId` the island kept for this page (join-review.json), if it still waits. */

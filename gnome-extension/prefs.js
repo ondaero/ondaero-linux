@@ -63,7 +63,7 @@ export default class IslePreferences extends ExtensionPreferences {
         let pages = [];
         // Between Tasks and Devices: the Tasks page's line to the hub (the profile, moving tasks after joining), and
         // Devices drawn again once a hub is joined (onboardingPage.js).
-        const shared = {link: null, listeners: new Set(), hubChanged: null};
+        const shared = {link: null, listeners: new Set(), hubChanged: null, path: this.path};
         const build = () => {
             // Ondaero's settings in Russian as Language says (ruPatch.js): the window's own process.
             const russian = wanted(languageChoice(settings.get_string('language')));
@@ -112,7 +112,8 @@ export default class IslePreferences extends ExtensionPreferences {
             return false;
         });
         // A page asked for by the island, once, also while open: About (its Update button), Welcome (the first time
-        // Ondaero is turned on) or a device asking to join (its notification's Review…), the last two over Devices.
+        // Ondaero is turned on: a screen of its own over the whole window, Settings once it is left or the window
+        // closed) or a device asking to join (its notification's Review…), over Devices.
         const showAsked = () => {
             const asked = settings.get_string('prefs-page');
             if (!asked)
@@ -182,7 +183,7 @@ export default class IslePreferences extends ExtensionPreferences {
                 subtitle: 'Tasks stay on this computer. Connect to a hub to sync your devices.'});
             const button = new Gtk.Button({label: 'Connect to a hub', valign: Gtk.Align.CENTER,
                 css_classes: ['suggested-action']});
-            button.connect('clicked', () => Onboarding.openWelcome(window, settings, shared));
+            button.connect('clicked', () => Onboarding.openWelcome(window, settings, shared, {cancel: true}));
             row.add_suffix(button);
             group.add(row);
         };

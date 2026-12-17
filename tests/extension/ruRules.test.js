@@ -83,3 +83,12 @@ test('a device signed in by e-mail or invite is told in Russian, its names kept'
     assert.equal(tr('As Anna, with an invite'), 'Как Anna, по приглашению');
     assert.equal(tr('This hub is already set up — sign in instead'), 'Этот хаб уже настроен — войдите в него');
 });
+
+test('the onboarding screen of its own is Russian', () => {
+    assert.equal(tr('Your tasks and notes on every device.'), 'Ваши задачи и заметки — на всех устройствах.');
+    assert.equal(tr('Open guide'), 'Открыть инструкцию');
+    assert.equal(tr('Confirm on your other device'), 'Подтвердите на другом устройстве');
+    assert.equal(tr('Waiting for the other device…'), 'Жду другое устройство…');
+    assert.equal(tr('How do you want to sign in?'), 'Как вы хотите войти?');
+    assert.equal(tr('Move'), 'Перенести');
+});

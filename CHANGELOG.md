@@ -27,6 +27,11 @@ All notable changes to Isle are listed here. The format follows
   optional e-mail and the hub's name; an existing one is joined with a code from another device, an invite's code,
   or a code by e-mail when the hub sends them. Joined, it asks once whether to move the tasks made before. Settings →
   Devices → Connect to a hub opens Welcome again. An older hub is joined with its code as before.
+- **GNOME: Welcome is a screen of its own.** The first run shows only Welcome, over the whole Settings window (no
+  page list): the extension's icon, "Your tasks and notes on every device." and three large choices; each step after
+  it is a page with Back and its title and one main button, and the number to compare with the other device is shown
+  large while it waits. Done, Move, Keep or Use on this device only leave it for Settings on Tasks; a window closed
+  meanwhile opens on Settings next time. Devices → Connect to a hub opens the same screen, with Cancel.
 - **GNOME: Profile** at the top of Devices: your name and e-mail (changed on the hub), where you are signed in, and
   Sign out of this hub, which says what happens to the tasks.
 - **GNOME: choosing whose device it is.** A device asking to join has Review… in its notification (Deny stays):

@@ -259,3 +259,20 @@ export function personInvite(name, email, spaceId = null, requestId = '') {
     return {t: 'team', op: 'person_invite_create', request_id: requestId, name: fields.name,
         ...fields.email ? {email: fields.email} : {}, ...spaceId ? {space_id: spaceId} : {}};
 }
+
+/**
+ * How the onboarding window leaves (Welcome's "this device only", Done, Move, Keep, Cancel): whether a choice was
+ * made (onboarding-done) and which Settings page shows next ('' leaves the one under it, Devices).
+ */
+export function welcomeExit(how) {
+    if (how === 'cancel')
+        return {done: false, page: ''};
+    return {done: true, page: 'tasks'};
+}
+
+/** Done's question about the tasks made before joining (C5); '' when there is nothing to move. */
+export function movePrompt(count) {
+    if (!(count > 0))
+        return '';
+    return count === 1 ? 'Move 1 task from this device to the hub?' : `Move ${count} tasks from this device to the hub?`;
+}
