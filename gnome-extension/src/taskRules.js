@@ -316,15 +316,21 @@ export function newTaskForView(state, view, spaceId, title, today, makeId) {
         plan_day: view === 'myday' ? today : null, due_date: view === 'week' ? today : null};
 }
 
-/** A filtered presentation of the same tasks; do not mutate the cached state. */
+/**
+ * One space's lists and tasks, the state itself untouched; a task with no list is the default list's, as in
+ * inList().
+ */
 export function inSpace(state, spaceId) {
     if (!spaceId)
         return state;
     const lists = state.lists.filter(list => list.space_id === spaceId);
     const ids = new Set(lists.map(list => list.id));
+    const fallback = state.lists.find(l => l.default)?.id;
     return {...state, lists, tasks: Object.fromEntries(Object.entries(state.tasks)
-        .filter(([, task]) => ids.has(task.list_id)))};
+        .filter(([, task]) => ids.has(task.list_id ?? fallback)))};
 }
+
+/** A list's tasks (the default list takes those with none): open ones first, pinned on top. */
 export function inList(state, listId, showDone = true) {
     const fallback = state.lists.find(l => l.default)?.id;
     return Object.values(state.tasks)

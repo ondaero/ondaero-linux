@@ -253,3 +253,13 @@ test('a task typed before the first welcome waits unsent with no list instead of
     state.lists = [{id: 'l', space_id: 'ro', default: true}];
     assert.equal(R.newTaskForView(state, 'all', null, 'No', day, () => 'y'), null);
 });
+
+test('a task with no list counts in the default list\'s workspace, as in its list', () => {
+    const state = R.emptyState();
+    state.spaces = [{id: 'personal', role: 'owner'}, {id: 'team', role: 'editor'}];
+    state.lists = [{id: 'inbox', space_id: 'personal', default: true}, {id: 'team-list', space_id: 'team'}];
+    state.tasks = {loose: {id: 'loose', list_id: null}, there: {id: 'there', list_id: 'team-list'}};
+    assert.deepEqual(Object.keys(R.inSpace(state, 'personal').tasks), ['loose']);
+    assert.deepEqual(Object.keys(R.inSpace(state, 'team').tasks), ['there']);
+    assert.deepEqual(R.inList(R.inSpace(state, 'personal'), 'inbox').map(t => t.id), ['loose']);
+});
