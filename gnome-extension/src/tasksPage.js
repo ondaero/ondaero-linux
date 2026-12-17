@@ -662,9 +662,6 @@ function taskEditor(window, link, id, toast, onGone) {
                 save();
             });
             row.add_prefix(check);
-        if (Object.hasOwn(state.unsent, task.id))
-            row.add_suffix(new Gtk.Image({icon_name: 'document-save-symbolic',
-                tooltip_text: say('Waiting for hub confirmation')}));
             const remove = new Gtk.Button({icon_name: 'user-trash-symbolic', valign: Gtk.Align.CENTER,
                 css_classes: ['flat'], tooltip_text: say('Remove the step')});
             remove.connect('clicked', () => {
@@ -714,9 +711,6 @@ function taskEditor(window, link, id, toast, onGone) {
                 save();
             });
             row.add_prefix(check);
-        if (Object.hasOwn(state.unsent, task.id))
-            row.add_suffix(new Gtk.Image({icon_name: 'document-save-symbolic',
-                tooltip_text: say('Waiting for hub confirmation')}));
             row.activatable_widget = check;
             whoGroup.add(row);
             whoRows.push(row);
