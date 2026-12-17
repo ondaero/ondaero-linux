@@ -35,6 +35,8 @@ export class TasksLink {
         this._planGet = null;
         this._planReady = false;
         this._planWrites = new Map();
+        // The list deletes on the way: request id: list.
+        this._listWrites = new Map();
         /** 'none' (not joined), 'connecting', 'online', 'removed'. */
         this.status = 'connecting';
         this._session = HubLink.session(10);
@@ -172,6 +174,15 @@ export class TasksLink {
         this._changed('state');
     }
 
+    _sendListDeletes() {
+        if (!this.online)
+            return;
+        for (const out of Rules.listDeleteMessages(this.state, newId)) {
+            this._listWrites.set(out.request_id, out.id);
+            this._send(out);
+        }
+    }
+
     /** A list made (no id) or renamed; online only, the hub's word comes back as a list put. */
     putList({id = newId(), name, spaceId = null}) {
         if (!this.online && !this.local)
@@ -182,6 +193,25 @@ export class TasksLink {
             this._send({t: 'list', op: 'put', list});
         Rules.heardList(this.state, {position: old?.position ?? 1e9, default: false,
             space_id: old?.space_id ?? spaceId ?? this.state.lists.find(l => l.default)?.space_id, ...old, ...list});
+        this._changed('state');
+        return true;
+    }
+
+    /**
+     * A list deleted with its tasks: gone here at once. On a hub it waits (offline too) until the hub says it is gone,
+     * and comes back if the hub refuses ('list-kept'); this computer's own lists simply go.
+     */
+    deleteList(id) {
+        if (this.local) {
+            Rules.dropList(this.state, id);
+        } else {
+            if (!Rules.deleteListHere(this.state, id, this.now()))
+                return false;
+            if (this.online) {
+                this._sendListDeletes();
+            }
+        }
+        console.log(`Ondaero tasks: list ${String(id).slice(0, 8)} deleted (${this.status})`);
         this._changed('state');
         return true;
     }
@@ -446,6 +476,11 @@ export class TasksLink {
             }
             for (const out of Rules.unsentMessages(state))
                 this._send(out);
+            // Lists deleted here: sent now, or back if this hub kept them (or cannot delete lists).
+            if (Rules.settleListDeletes(state).length)
+                this._onChange?.('list-kept:');
+            this._listWrites.clear();
+            this._sendListDeletes();
             break;
         case 'team_result':
             if (message.request_id === this._planGet && message.op === 'plan_list') {
@@ -479,9 +514,25 @@ export class TasksLink {
             }
             break;
         case 'list':
-            if (message.op === 'put' && message.list?.id)
+            if (message.op === 'put' && message.list?.id) {
                 Rules.heardList(state, message.list);
+            } else if (message.op === 'delete' && message.id) {
+                Rules.heardListDelete(state, message.id);
+            }
             break;
+        case 'list_result': {
+            // The answer to a list delete sent from here: a refusal gives the list and its tasks back (the hub sends
+            // them again too), and says why.
+            const id = this._listWrites.get(message.request_id);
+            if (!id)
+                return;
+            this._listWrites.delete(message.request_id);
+            if (message.ok)
+                Rules.heardListDelete(state, id);
+            else if (Rules.heardListRefused(state, id) !== null)
+                this._onChange?.(`list-kept:${message.error ?? ''}`);
+            break;
+        }
         case 'space':
             if (message.op === 'put' && message.space?.id)
                 Rules.heardSpace(state, message.space);

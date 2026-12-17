@@ -13,7 +13,7 @@ export const MAX_SUBTASKS = 100;
 /** Nothing kept yet. */
 export function emptyState() {
     return {me: null, spaces: [], members: [], lists: [], tasks: {}, unsent: {}, comments: {}, online: false,
-        offset: 0, at: 0, caps: null, personalPlan: null, planPending: {}};
+        offset: 0, at: 0, caps: null, personalPlan: null, planPending: {}, listDeletes: {}};
 }
 
 /** Local-only planner data, never pending for a later Hub sign-in. */
@@ -34,7 +34,7 @@ export function stateOf(json) {
     for (const key of ['spaces', 'members', 'lists'])
         state[key] = Array.isArray(state[key]) ? state[key] : [];
     const object = value => value && typeof value === 'object' && !Array.isArray(value);
-    for (const key of ['tasks', 'unsent', 'comments', 'planPending'])
+    for (const key of ['tasks', 'unsent', 'comments', 'planPending', 'listDeletes'])
         state[key] = object(state[key]) ? state[key] : {};
     for (const key of ['caps', 'personalPlan'])
         state[key] = object(state[key]) ? state[key] : null;
@@ -97,6 +97,9 @@ export function settles(state, id, updatedMs) {
 export function heardPut(state, json) {
     const mine = state.tasks[json.id] ?? null;
     const theirs = taskOf(json, mine);
+    // A task of a list deleted here, which the hub has not deleted yet: it goes with its list.
+    if (state.listDeletes?.[theirs.list_id])
+        return state;
     const waiting = theirs.id in state.unsent;
     if (settles(state, theirs.id, theirs.updated_ms))
         delete state.unsent[theirs.id];
@@ -460,4 +463,119 @@ export function sizeText(bytes) {
     if (bytes >= 1024)
         return `${Math.floor(bytes / 1024)} KB`;
     return `${bytes} B`;
+}
+
+/** The state with the tasks `hidden` (a Set of ids) left out, the state itself untouched: deletes waiting on Undo. */
+export function withoutTasks(state, hidden) {
+    if (!hidden?.size)
+        return state;
+    return {...state, tasks: Object.fromEntries(Object.entries(state.tasks).filter(([id]) => !hidden.has(id)))};
+}
+
+/** The done tasks of a list this person may change (Clear completed), by id. */
+export function completedIn(state, listId) {
+    return inList(state, listId, true).filter(task => task.done && !viewOnly(state, task)).map(task => task.id);
+}
+
+/**
+ * Whether a list can be deleted here: never the default list of this person's own space (Personal's Tasks, or this
+ * computer's Inbox; a shared space's first list can go), nor one this person only views; on a hub only when its welcome
+ * said `team_capabilities.list_delete` (an older hub drops the message); `local`: this computer's own lists.
+ */
+export function canDeleteList(state, list, local = false) {
+    if (!list || (list.default && ownSpace(state, list.space_id)))
+        return false;
+    if (!local && state.caps?.list_delete !== true)
+        return false;
+    return ['owner', 'editor'].includes(state.spaces.find(space => space.id === list.space_id)?.role);
+}
+
+/** A list and its tasks gone from what is kept here (their changes not yet sent, comments and plans too). */
+export function dropList(state, id) {
+    state.lists = state.lists.filter(list => list.id !== id);
+    for (const [taskId, task] of Object.entries(state.tasks)) {
+        if (task.list_id !== id)
+            continue;
+        delete state.tasks[taskId];
+        delete state.unsent[taskId];
+        delete state.comments[taskId];
+        delete state.planPending[taskId];
+        if (state.personalPlan)
+            delete state.personalPlan[taskId];
+    }
+    return state;
+}
+
+/**
+ * A list deleted here with its tasks: gone at once, kept aside (`listDeletes`) until the hub says it is gone or
+ * refuses, and the delete to send. Null when there is no such list.
+ */
+export function deleteListHere(state, id, now) {
+    const list = state.lists.find(item => item.id === id);
+    if (!list)
+        return null;
+    const stamp = Math.max(now, (list.updated_ms ?? 0) + 1);
+    const tasks = Object.values(state.tasks).filter(task => task.list_id === id);
+    state.listDeletes[id] = {updated_ms: stamp, list, tasks, sent: false};
+    dropList(state, id);
+    return {t: 'list', op: 'delete', id, updated_ms: stamp};
+}
+
+/** Whether a space is this person's own: theirs, with no one else in it. */
+function ownSpace(state, spaceId) {
+    return state.spaces.find(space => space.id === spaceId)?.role === 'owner' &&
+        state.members.filter(member => member.space_id === spaceId).length <= 1;
+}
+
+/**
+ * The list deletes the hub has not had (marked sent), each with a request id (`makeId`) its `list_result` answers:
+ * only to a hub that deletes lists.
+ */
+export function listDeleteMessages(state, makeId = () => undefined) {
+    if (state.caps?.list_delete !== true)
+        return [];
+    return Object.entries(state.listDeletes).filter(([, pending]) => !pending.sent).map(([id, pending]) => {
+        pending.sent = true;
+        const request = makeId();
+        return {t: 'list', op: 'delete', id, updated_ms: pending.updated_ms, ...(request ? {request_id: request} : {})};
+    });
+}
+
+/** The hub deleted a list (its tasks' deletes follow, each its own message): gone here too, and settled. */
+export function heardListDelete(state, id) {
+    delete state.listDeletes[id];
+    return dropList(state, id);
+}
+
+/** The hub refused a list's delete: the list and its tasks back as they were; its name, or null if none waited. */
+export function heardListRefused(state, id) {
+    const pending = state.listDeletes[id];
+    if (!pending)
+        return null;
+    delete state.listDeletes[id];
+    if (!state.lists.some(list => list.id === id))
+        heardList(state, pending.list);
+    for (const task of pending.tasks ?? [])
+        state.tasks[task.id] ??= task;
+    return pending.list?.name ?? '';
+}
+
+/**
+ * The lists deleted here, after a welcome (heardWelcome): one the hub no longer has is settled; one it still has after
+ * hearing the delete, or on a hub that cannot delete lists, is back (its name returned); the rest stay hidden, their
+ * tasks with them, to be sent.
+ */
+export function settleListDeletes(state) {
+    const back = [];
+    for (const [id, pending] of Object.entries(state.listDeletes)) {
+        if (!state.lists.some(list => list.id === id)) {
+            delete state.listDeletes[id];
+        } else if (pending.sent || state.caps?.list_delete !== true) {
+            delete state.listDeletes[id];
+            back.push(pending.list?.name ?? '');
+        } else {
+            dropList(state, id);
+        }
+    }
+    return back;
 }
