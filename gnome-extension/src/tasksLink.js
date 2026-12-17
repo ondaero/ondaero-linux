@@ -43,13 +43,15 @@ export class TasksLink {
         this._moveWanted = null;
         /** 'none' (not joined), 'connecting', 'online', 'removed'. */
         this.status = 'connecting';
-        this._session = HubLink.session(10);
-        this._files = HubLink.session(600);
+        // One of each kind (a self-hosted hub's pinned, a cloud hub's checked by the system), made when needed.
+        this._session = new HubLink.Sessions(10);
+        this._files = new HubLink.Sessions(600);
         this._connection = null;
         this._next = 0;
         this._retry = 0;
         this._saveSource = 0;
-        this._host = null;
+        /** The address (an origin) the line is up on: files go there too. */
+        this._reached = null;
         this._hub = null;
         // After the window has its page: the first word on the hub goes to someone listening.
         this._first = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
@@ -422,20 +424,20 @@ export class TasksLink {
     // The line
 
     _base() {
-        if (!this.online || !this._host || !this._hub)
+        if (!this.online || !this._reached || !this._hub)
             return null;
-        return `https://${HubLink.urlHost(this._host)}:${this._hub.port}`;
+        return this._reached;
     }
 
     _message(method, url) {
-        const message = HubLink.pin(Soup.Message.new(method, url), this._hub.fingerprint);
+        const message = HubLink.guard(Soup.Message.new(method, url), this._hub);
         message.get_request_headers().append('Authorization', `Bearer ${HubLink.token()}`);
         return message;
     }
 
     _ask(message, raw = false) {
         return new Promise(resolve => {
-            this._files.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (session, result) => {
+            this._files.for(this._hub).send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (session, result) => {
                 let bytes;
                 try {
                     bytes = session.send_and_read_finish(result);
@@ -443,7 +445,7 @@ export class TasksLink {
                     resolve({status: 0});
                     return;
                 }
-                if (!HubLink.pinned(message, this._hub.fingerprint)) {
+                if (!HubLink.guarded(message, this._hub)) {
                     resolve({status: 0});
                     return;
                 }
@@ -498,7 +500,7 @@ export class TasksLink {
             return;
         }
         const token = HubLink.token();
-        if (!hub?.fingerprint || !token) {
+        if (!HubLink.hubJoined(hub) || !token) {
             // Joined through Settings → Devices; until then (or while the island moves over) nothing to reach.
             this._setStatus('none');
             this._later();
@@ -507,13 +509,13 @@ export class TasksLink {
         this._hub = hub;
         if (this.status !== 'online')
             this._setStatus('connecting');
-        const host = hub.hosts[this._next++ % hub.hosts.length];
+        const bases = HubLink.hubBases(hub);
+        const {base} = bases[this._next++ % bases.length];
         const seen = {};
-        const message = HubLink.pin(Soup.Message.new('GET', `https://${HubLink.urlHost(host)}:${hub.port}/v1/ws`),
-            hub.fingerprint, seen);
+        const message = HubLink.guard(Soup.Message.new('GET', `${base}/v1/ws`), hub, seen);
         message.get_request_headers().append('Authorization', `Bearer ${token}`);
         this._cancellable = new Gio.Cancellable();
-        this._session.websocket_connect_async(message, null, null, GLib.PRIORITY_DEFAULT, this._cancellable,
+        this._session.for(hub).websocket_connect_async(message, null, null, GLib.PRIORITY_DEFAULT, this._cancellable,
             (session, result) => {
                 if (this._destroyed)
                     return;
@@ -525,12 +527,12 @@ export class TasksLink {
                     this._later();
                     return;
                 }
-                if (!HubLink.pinned(message, hub.fingerprint, seen)) {
+                if (!HubLink.guarded(message, hub, seen)) {
                     connection.close(Soup.WebsocketCloseCode.POLICY_VIOLATION, null);
                     this._later();
                     return;
                 }
-                this._host = host;
+                this._reached = base;
                 this._opened(connection);
             });
     }

@@ -17,6 +17,7 @@ import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
 import * as Asks from './phoneAsks.js';
 import * as HubLink from './hubLink.js';
+import {signedInNotice} from './cloudRules.js';
 import {formatCheck, keptJoin, pendingJoins} from './onboardingRules.js';
 import * as Transfers from './transfers.js';
 import {mediaMessage, remoteNowPlaying, remoteOnShow, taskActions, taskChanges, timerActions, timerKey,
@@ -32,6 +33,8 @@ const ACCEPTS = ['media', 'volume', 'dnd', 'lock', 'open', 'clip', 'file', 'key'
 const OWNERS_ONLY = new Set(['open', 'clip', 'file', 'key', 'power']);
 /** The hub closes a removed device's line with this. */
 const REMOVED = 4001;
+/** A cloud account deleted or disabled: its devices' sockets close with this. */
+const ACCOUNT_GONE = 4003;
 
 /** The Sync running, for the phone's line (phoneHub.js): what to ask the phone, whether to keep quiet. */
 let current = null;
@@ -91,10 +94,11 @@ export class Sync {
         this._settings = {};
         // The banners as they were before a focus turned them off (only if this turned them off).
         this._bannersWere = null;
-        this._session = HubLink.session(10);
+        // One of each kind (a self-hosted hub's pinned, a cloud hub's checked by the system), made when needed.
+        this._session = new HubLink.Sessions(10);
         // Files take longer than a message: their own session, minutes rather than seconds.
-        this._files = HubLink.session(600);
-        /** The hub as last loaded, and the host the line is up on: files go there too. */
+        this._files = new HubLink.Sessions(600);
+        /** The hub as last loaded, and the address (an origin) the line is up on: files go there too. */
         this._hub = null;
         this._reached = null;
         /** Commands already run, by id (one delivered twice runs once). */
@@ -181,9 +185,18 @@ export class Sync {
             return;
         }
         this._hub = hub;
-        const host = hub.hosts[this._next++ % hub.hosts.length];
-        const base = `https://${HubLink.urlHost(host)}:${hub.port}`;
+        const bases = HubLink.hubBases(hub);
+        if (bases.length === 0) {
+            this._later(RETRY_SECONDS);
+            return;
+        }
+        const {host, base} = bases[this._next++ % bases.length];
         let token = HubLink.token();
+        // The first version's setup token: a self-hosted hub's alone.
+        if (!token && HubLink.isCloud(hub)) {
+            this._later(RETRY_SECONDS);
+            return;
+        }
         if (!token) {
             token = await this._register(host, hub);
             if (this._destroyed)
@@ -195,10 +208,10 @@ export class Sync {
             writeConfig('sync-token.txt', token);
         }
         const seen = {};
-        const message = HubLink.pin(Soup.Message.new('GET', `${base}/v1/ws`), hub.fingerprint, seen);
+        const message = HubLink.guard(Soup.Message.new('GET', `${base}/v1/ws`), hub, seen);
         message.get_request_headers().append('Authorization', `Bearer ${token}`);
         this._cancellable = new Gio.Cancellable();
-        this._session.websocket_connect_async(message, null, null, GLib.PRIORITY_DEFAULT, this._cancellable,
+        this._session.for(hub).websocket_connect_async(message, null, null, GLib.PRIORITY_DEFAULT, this._cancellable,
             (session, result) => {
                 if (this._destroyed)
                     return;
@@ -212,13 +225,13 @@ export class Sync {
                     this._later(RETRY_SECONDS);
                     return;
                 }
-                if (!HubLink.pinned(message, hub.fingerprint, seen)) {
+                if (!HubLink.guarded(message, hub, seen)) {
                     connection.close(Soup.WebsocketCloseCode.POLICY_VIOLATION, null);
                     this._later(RETRY_SECONDS);
                     return;
                 }
-                this._seen = seen.fingerprint;
-                this._reached = host;
+                this._seen = seen.fingerprint ?? '';
+                this._reached = base;
                 this._opened(connection);
             });
     }
@@ -226,7 +239,7 @@ export class Sync {
     /** The hub no longer knows this computer: a joined one joins again with a new code. */
     _removed() {
         writeConfig('sync-token.txt', '');
-        if (this._hub?.fingerprint)
+        if (HubLink.hubJoined(this._hub))
             HubLink.forgetHub();
     }
 
@@ -236,7 +249,7 @@ export class Sync {
         if (setup.length < 16)
             return '';
         const name = readConfig('device-name.txt').trim() || GLib.get_host_name();
-        const answer = await HubLink.request(this._session, host, hub.port, hub.fingerprint, 'POST', '/v1/register',
+        const answer = await HubLink.request(this._session.for(hub), host, hub.port, hub.fingerprint, 'POST', '/v1/register',
             {auth: setup, body: {name, kind: 'gnome'}});
         return answer.status === 200 ? answer.json?.token ?? '' : '';
     }
@@ -255,7 +268,7 @@ export class Sync {
         });
         this._send({t: 'hello', platform: HubLink.platform(), app_version: HubLink.appVersion(), accepts: ACCEPTS});
         connection.connect('closed', () => {
-            if (connection.get_close_code() === REMOVED)
+            if ([REMOVED, ACCOUNT_GONE].includes(connection.get_close_code()))
                 this._removed();
             if (this._connection !== connection)
                 return;
@@ -384,7 +397,13 @@ export class Sync {
         if (!hub)
             return false;
         let changed = false;
-        if (!hub.fingerprint) {
+        // A cloud account's e-mail, for Settings → Devices (it changes only with a code to the new address).
+        const email = message.me?.email;
+        if (HubLink.isCloud(hub) && typeof email === 'string' && email && hub.email !== email) {
+            hub.email = email;
+            changed = true;
+        }
+        if (!HubLink.isCloud(hub) && !hub.fingerprint) {
             const named = message.tls?.fingerprint ?? '';
             if (!named || named !== this._seen) {
                 this._connection?.close(Soup.WebsocketCloseCode.POLICY_VIOLATION, null);
@@ -408,16 +427,19 @@ export class Sync {
         return true;
     }
 
-    /** A device came in with no one asked (by an e-mail code or an invite): owners are told, briefly. */
+    /**
+     * A device came in with no one asked (by an e-mail code or an invite): owners are told, briefly. On a cloud hub,
+     * every new device of the account, however it came in, with what to do if it was not this person.
+     */
     _signedIn(message) {
-        const device = typeof message.device === 'object' ? message.device?.name : message.device;
         const source = MessageTray.getSystemSource();
-        const how = message.via === 'email' ? 'with a code by e-mail' : message.via === 'invite' ? 'with an invite' : '';
+        const cloud = HubLink.isCloud(this._hub);
+        const {title, body} = signedInNotice(message, cloud);
         const notification = new MessageTray.Notification({
             source,
-            title: `New device: ${device || 'a device'}`,
-            body: how && message.person_name ? `As ${message.person_name}, ${how}` : '',
-            isTransient: true,
+            title,
+            body,
+            isTransient: !cloud,
         });
         source.addNotification(notification);
     }
@@ -635,9 +657,9 @@ export class Sync {
             break;
         case 'file': {
             const hub = this._hub;
-            if (this._reached && hub?.fingerprint) {
-                Asks.download(this._files, `https://${HubLink.urlHost(this._reached)}:${hub.port}`, HubLink.token(),
-                    args.id, args.name, from, hub.fingerprint, Number(args.size) || 0);
+            if (this._reached && HubLink.hubJoined(hub)) {
+                Asks.download(this._files.for(hub), this._reached, HubLink.token(), args.id, args.name, from, hub,
+                    Number(args.size) || 0);
             }
             break;
         }
@@ -675,7 +697,7 @@ export class Sync {
             Transfers.finish(transfer, false);
             Asks.tellTransfer(transfer);
         };
-        if (!this._reached || !hub?.fingerprint || !this._online) {
+        if (!this._reached || !HubLink.hubJoined(hub) || !this._online) {
             failed('no line to the hub');
             return;
         }
@@ -689,9 +711,8 @@ export class Sync {
                 return;
             }
             Transfers.progress(transfer, 0, bytes.length);
-            const message = HubLink.pin(Soup.Message.new('POST',
-                `https://${HubLink.urlHost(this._reached)}:${hub.port}/v1/files?name=${encodeURIComponent(name)}`),
-            hub.fingerprint);
+            const message = HubLink.guard(Soup.Message.new('POST',
+                `${this._reached}/v1/files?name=${encodeURIComponent(name)}`), hub);
             message.request_headers.append('Authorization', `Bearer ${HubLink.token()}`);
             message.set_request_body_from_bytes('application/octet-stream', new GLib.Bytes(bytes));
             // How far, as its body goes: at most every 150 ms.
@@ -706,10 +727,11 @@ export class Sync {
                 Transfers.progress(transfer, sent, bytes.length);
                 Asks.tellTransfer(transfer);
             });
-            this._files.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (_session, done) => {
+            const files = this._files.for(hub);
+            files.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (_session, done) => {
                 try {
-                    const answer = this._files.send_and_read_finish(done);
-                    if (!HubLink.pinned(message, hub.fingerprint))
+                    const answer = files.send_and_read_finish(done);
+                    if (!HubLink.guarded(message, hub))
                         throw new Error('not the hub this computer is with');
                     if (message.get_status() !== Soup.Status.OK)
                         throw new Error(`HTTP ${message.get_status()}`);

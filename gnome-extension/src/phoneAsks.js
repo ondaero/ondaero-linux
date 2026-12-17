@@ -89,8 +89,11 @@ export function clip(text, from = 'телефона') {
     tell(`Текст от «${from}» — в буфере обмена`, text.slice(0, 120), {icon: 'isle-clipboard'});
 }
 
-/** The file `id` fetched from the server (with this computer's token) into Downloads; `from` is who sent it. */
-export function download(session, address, token, id, name, from = 'phone', fingerprint = '', size = 0) {
+/**
+ * The file `id` fetched from the server at `address` (an origin; with this computer's token) into Downloads; `from`
+ * is who sent it, `hub` the hub (hub.json) whose transport checks the answer: its pinned certificate, or a cloud's.
+ */
+export function download(session, address, token, id, name, from = 'phone', hub = null, size = 0) {
     if (!/^[A-Za-z0-9_-]+$/.test(id ?? ''))
         return;
     const folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) ??
@@ -105,7 +108,7 @@ export function download(session, address, token, id, name, from = 'phone', fing
     }
     const transfer = Transfers.start({way: 'in', name, peer: from, size});
     tellTransfer(transfer);
-    const message = HubLink.pin(Soup.Message.new('GET', `${address}/v1/files/${id}`), fingerprint);
+    const message = HubLink.guard(Soup.Message.new('GET', `${address}/v1/files/${id}`), hub);
     message.request_headers.append('Authorization', `Bearer ${token}`);
     // How far, as its body comes: at most every TICK_MS, so the island isn't redrawn for every chunk.
     let received = 0;
@@ -123,7 +126,7 @@ export function download(session, address, token, id, name, from = 'phone', fing
     session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (source, result) => {
         try {
             const bytes = session.send_and_read_finish(result);
-            if (!HubLink.pinned(message, fingerprint))
+            if (!HubLink.guarded(message, hub))
                 throw new Error('not the hub this computer is with');
             if (message.get_status() !== Soup.Status.OK)
                 throw new Error(`HTTP ${message.get_status()}`);

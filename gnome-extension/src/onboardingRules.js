@@ -5,6 +5,10 @@
 // approval send, and which older hub falls back to what. Settings (prefs.js, onboardingPage.js) and the island
 // (extension.js, sync.js) ask through these.
 
+import {CLOUD_READY, parseCloudUrl} from './cloudRules.js';
+
+export {CLOUD_HUB, CLOUD_PORT, CLOUD_READY} from './cloudRules.js';
+
 /** The hub's device port when an address gives none (also after https://). */
 export const HUB_PORT = 47801;
 
@@ -31,8 +35,9 @@ export function codeKind(code) {
 }
 
 /**
- * An ondaero://join link (from Add a device or Invite a person): {code, fingerprint, hosts, port, name}, or null when
- * the text is not one. `a` may list several hosts, comma-separated.
+ * An ondaero://join link (from Add a device or Invite a person): {code, fingerprint, hosts, port, name}, a cloud
+ * hub's (v=3, `u` its address) {code, cloud: true, url, name}, or null when the text is not one. `a` may list several
+ * hosts, comma-separated.
  */
 export function parseJoinLink(text) {
     const value = String(text ?? '').trim();
@@ -53,6 +58,13 @@ export function parseJoinLink(text) {
         params.set(part.slice(0, at), said);
     }
     const code = normal(params.get('c'));
+    // A cloud hub's (v=3): its address instead of a certificate and hosts.
+    if (params.has('u')) {
+        const target = parseCloudUrl(params.get('u'));
+        if (codeKind(code) !== 'device' || !target)
+            return null;
+        return {code, cloud: true, url: target.url, name: String(params.get('n') ?? '').slice(0, 80)};
+    }
     const fingerprint = String(params.get('fp') ?? '').toLowerCase();
     const hosts = String(params.get('a') ?? '').split(',').map(host => host.trim()).filter(Boolean);
     const port = Number(params.get('p') ?? HUB_PORT);
@@ -60,6 +72,14 @@ export function parseJoinLink(text) {
         port < 1 || port > 65535)
         return null;
     return {code, fingerprint, hosts, port, name: String(params.get('n') ?? '').slice(0, 80)};
+}
+
+/** Whether a parsed link is for `hub` (a probe or hub.json): the same certificate, or the same cloud address. */
+export function linkMatches(link, hub) {
+    if (!link || !hub)
+        return false;
+    return link.cloud ? hub.kind === 'cloud' && link.url === hub.url
+        : hub.kind !== 'cloud' && link.fingerprint === hub.fingerprint;
 }
 
 /** A host and port as people read them: "hub.example", "hub.example:4443", "[2001:db8::1]:4443"; the usual port left out. */
@@ -131,8 +151,9 @@ export function personFields(name, email) {
  * even null. An older hub does neither.
  */
 export function profileSupported(me, caps = null, feature = 'profile') {
-    if (caps && typeof caps === 'object' && caps[feature] === true)
-        return Boolean(me);
+    // Said either way (a cloud hub says person_invites: false): that is the answer.
+    if (caps && typeof caps === 'object' && typeof caps[feature] === 'boolean')
+        return caps[feature] && Boolean(me);
     return Boolean(me && typeof me === 'object' && Object.prototype.hasOwnProperty.call(me, 'email'));
 }
 
@@ -149,7 +170,8 @@ export function errorCode(json) {
 export function linkWithHosts(link, hosts, port = HUB_PORT) {
     const text = String(link ?? '');
     const known = (Array.isArray(hosts) ? hosts : []).filter(Boolean).map(encodeURIComponent).join(',');
-    if (!/^ondaero:\/\/join\?/i.test(text) || !known)
+    // A cloud hub's link (v=3) names the hub by its address, not by hosts.
+    if (!/^ondaero:\/\/join\?/i.test(text) || !known || /[?&]u=/.test(text))
         return text;
     const [head, query] = text.split('?');
     const parts = query.split('&').filter(Boolean);
@@ -277,27 +299,13 @@ export function movePrompt(count) {
     return count === 1 ? 'Move 1 task from this device to the hub?' : `Move ${count} tasks from this device to the hub?`;
 }
 
-/** Ondaero's own hub (welcome-v2-spec.md, card 2): a public address on the usual HTTPS port. */
-export const CLOUD_HUB = 'hub.ondaero.com';
-export const CLOUD_PORT = 443;
-
 /**
- * Whether the cloud is open. Until it is, the "Ondaero account" card says "Soon" and opens a page that says so.
- * TODO(cloud): once true, the card goes straight to Code by e-mail against cloudHub(), no hub to find; that needs
- * hubLink to check CLOUD_HUB's certificate against the system's roots (not pinned, no fingerprint) and to sign in
- * without the fingerprint-bound join proof. See cloudStep() and onboardingPage.js.
+ * Where Welcome's "Ondaero account" card leads: 'soon' (the cloud is being prepared) or 'email' (sign in with an
+ * e-mailed code against the cloud, cloudRules.js). `ready`: cloudReady(), the build's CLOUD_READY or Settings'
+ * hidden `cloud-url`.
  */
-export const CLOUD_READY = false;
-
-/** Where Welcome's "Ondaero account" card leads: 'soon' (the cloud is being prepared) or 'email' (sign in). */
 export function cloudStep(ready = CLOUD_READY) {
     return ready ? 'email' : 'soon';
-}
-
-/** The cloud as a hub the sign-in pages take: no fingerprint (its certificate is a public one), e-mail sign-in. */
-export function cloudHub() {
-    return {host: CLOUD_HUB, port: CLOUD_PORT, name: 'Ondaero', address: CLOUD_HUB, fingerprint: '', setup: false,
-        emailSignin: true};
 }
 
 /** Welcome's three ways to start, as cards: {id, title, subtitle, icon, badge} ('' for no badge). */
