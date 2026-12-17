@@ -898,7 +898,8 @@ function forgetRequest(joinId) {
 
 /**
  * C7: a device asking to join (`joinId`, from the notification's Review…), with whose device it is: mine (the
- * default), someone on the hub, or someone new. Then Allow or Deny.
+ * default), someone on the hub, or someone new. Then Allow or Deny. On a cloud hub the device is always the account's
+ * own (a new sign-in to it): only the number, Allow and Deny.
  */
 export function openApproval(window, joinId, shared = {}) {
     const toast = title => window.add_toast?.(new Adw.Toast({title}));
@@ -918,7 +919,8 @@ export function openApproval(window, joinId, shared = {}) {
         .replace('%s', request.name), say('Allow it only if the number on it is the same.'),
     'computer-symbolic')));
 
-    const whose = new Adw.PreferencesGroup({title: 'Whose device is it?'});
+    const cloud = C.isCloud(HubLink.loadHub());
+    const whose = new Adw.PreferencesGroup({title: 'Whose device is it?', visible: !cloud});
     body.add(whose);
     let first = null;
     const choices = [];
@@ -969,7 +971,7 @@ export function openApproval(window, joinId, shared = {}) {
 
     const answer = async yes => {
         let who = 'mine';
-        if (yes) {
+        if (yes && !cloud) {
             const picked = choices.find(([check]) => check.active)?.[1] ?? 'mine';
             who = picked === 'new' ? {newPerson: newName.text} : picked;
             try {
@@ -985,12 +987,13 @@ export function openApproval(window, joinId, shared = {}) {
         if (said === 200 || said === 404 || said === 410) {
             forgetRequest(joinId);
             toast(said !== 200 ? 'This device is no longer waiting. Ask it to try again'
-                : yes ? 'Allowed: the new device joins now' : 'Denied');
+                : yes ? cloud ? 'Allowed: the new device signs in now' : 'Allowed: the new device joins now' : 'Denied');
             window.pop_subpage();
             return;
         }
         allow.sensitive = deny.sensitive = true;
-        status.title = said === 400 ? 'That person is no longer on the hub. Choose another'
+        status.title = said === 409 ? 'This account has as many devices as it may. Remove one first'
+            : said === 400 ? 'That person is no longer on the hub. Choose another'
             : said === 403 ? 'Only an owner device can allow this'
                 : 'The hub did not answer. Try again';
     };
