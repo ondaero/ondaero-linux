@@ -161,6 +161,8 @@ test('Done asks about moving tasks only when there are some', () => {
     assert.equal(R.movePrompt(undefined), '');
     assert.equal(R.movePrompt(1), 'Move 1 task from this device to the hub?');
     assert.equal(R.movePrompt(4), 'Move 4 tasks from this device to the hub?');
+    assert.equal(R.movePrompt(1, 'account'), 'Move 1 task from this device to your account?');
+    assert.equal(R.movePrompt(3, 'account'), 'Move 3 tasks from this device to your account?');
 });
 
 test('Welcome offers this device, an Ondaero account (Soon until the cloud opens) and your own server', () => {

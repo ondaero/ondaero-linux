@@ -173,6 +173,11 @@
       <default>false</default>
       <summary>Settings has opened on Welcome by itself once, the first time Ondaero was turned on</summary>
     </key>
+    <key name="cloud-url" type="s">
+      <default>''</default>
+      <summary>A cloud hub to sign in to instead of Ondaero's (hidden, for testing)</summary>
+      <description>Empty: Ondaero's own, hub.ondaero.com, once it opens. An https:// address (or http:// to this computer only) opens Welcome's Ondaero account against that hub now. Not shown in Settings.</description>
+    </key>
     <key name="tasks-opens-on" type="s">
       <choices>
         <choice value="myday"/>

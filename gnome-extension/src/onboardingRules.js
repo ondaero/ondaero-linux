@@ -292,11 +292,15 @@ export function welcomeExit(how) {
     return {done: true, page: 'tasks'};
 }
 
-/** Done's question about the tasks made before joining (C5); '' when there is nothing to move. */
-export function movePrompt(count) {
+/**
+ * Done's question about the tasks made before joining (C5); '' when there is nothing to move. `where`: 'hub', or
+ * 'account' (a cloud account's).
+ */
+export function movePrompt(count, where = 'hub') {
     if (!(count > 0))
         return '';
-    return count === 1 ? 'Move 1 task from this device to the hub?' : `Move ${count} tasks from this device to the hub?`;
+    const to = where === 'account' ? 'your account' : 'the hub';
+    return count === 1 ? `Move 1 task from this device to ${to}?` : `Move ${count} tasks from this device to ${to}?`;
 }
 
 /**

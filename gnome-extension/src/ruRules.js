@@ -4873,12 +4873,178 @@ const LINES = new Map([
 [
 "This hub does not send codes by e-mail. Use a code from another device",
 "Этот хаб не отправляет коды по e-mail. Используйте код с другого устройства"
+],
+[
+"Sign in or create your account with your e-mail. A 6-digit code is sent to it.",
+"Войдите или создайте аккаунт по e-mail. На него придёт код из 6 цифр."
+],
+[
+"Asking Ondaero…",
+"Связываюсь с Ondaero…"
+],
+[
+"Sign in with a new code",
+"Вход по новому коду"
+],
+[
+"Enter the new 6-digit code sent to this e-mail. It signs this computer in without your other devices.",
+"Введите новый код из 6 цифр, отправленный на этот e-mail. Он впустит этот компьютер без подтверждения на других устройствах."
+],
+[
+"Enter the 6-digit code sent to this e-mail. It works for 10 minutes.",
+"Введите код из 6 цифр, отправленный на этот e-mail. Он действует 10 минут."
+],
+[
+"Registration opens soon: a code comes only if this e-mail already has an Ondaero account.",
+"Регистрация скоро откроется: код придёт, только если у этого e-mail уже есть аккаунт Ondaero."
+],
+[
+"Send a new code",
+"Отправить новый код"
+],
+[
+"A new code is on its way",
+"Новый код уже в пути"
+],
+[
+"Type the 6-digit code from the e-mail",
+"Введите код из 6 цифр из письма"
+],
+[
+"This account is already signed in on other devices. On one of them, allow this computer if it shows the same number:",
+"В этот аккаунт уже выполнен вход на других устройствах. Разрешите этот компьютер на одном из них, если там показано то же число:"
+],
+[
+"Waiting for your other device…",
+"Жду ваше другое устройство…"
+],
+[
+"No device to allow it?",
+"Нет устройства, чтобы разрешить?"
+],
+[
+"Sign in with a new e-mail code instead",
+"Войдите по новому коду из e-mail"
+],
+[
+"Signed in as %s",
+"Вход выполнен: %s"
+],
+[
+"Signed in to your Ondaero account.",
+"Вход в аккаунт Ondaero выполнен."
+],
+[
+"Move 1 task from this device to your account?",
+"Перенести 1 задачу с этого устройства в аккаунт?"
+],
+[
+"Ondaero did not answer. Check your internet connection and try again",
+"Ondaero не ответил. Проверьте подключение к интернету и попробуйте снова"
+],
+[
+"That address is not an Ondaero account service",
+"По этому адресу нет сервиса аккаунтов Ondaero"
+],
+[
+"Too many codes asked for. Wait an hour and try again",
+"Запрошено слишком много кодов. Подождите час и попробуйте снова"
+],
+[
+"Ondaero is busy right now. Try again in a few minutes",
+"Ondaero сейчас перегружен. Попробуйте через несколько минут"
+],
+[
+"Registration opens soon. Until then, use Ondaero on this device or your own server",
+"Регистрация скоро откроется. А пока пользуйтесь Ondaero на этом устройстве или своим сервером"
+],
+[
+"This account is disabled",
+"Этот аккаунт отключён"
+],
+[
+"Too many new accounts from this network today. Try again tomorrow",
+"Слишком много новых аккаунтов из этой сети за сегодня. Попробуйте завтра"
+],
+[
+"This account has as many devices as it may. Remove one in Settings → Devices on another device",
+"В этом аккаунте уже предельное число устройств. Удалите одно в Настройки → Устройства на другом устройстве"
+],
+[
+"Your other device said no. If that was not you, nothing more happens",
+"Ваше другое устройство отказало. Если это были не вы, больше ничего не произойдёт"
+],
+[
+"None of your devices allowed it in time. Sign in again to ask once more",
+"Ни одно из ваших устройств не разрешило вход вовремя. Войдите снова, чтобы спросить ещё раз"
+],
+[
+"Signed in with a code by e-mail. Not you? Remove it in Settings → Devices",
+"Вход по коду из e-mail. Не вы? Удалите его в Настройки → Устройства"
+],
+[
+"Allowed on one of your devices. Not you? Remove it in Settings → Devices",
+"Разрешено на одном из ваших устройств. Не вы? Удалите его в Настройки → Устройства"
+],
+[
+"Signed in with a new e-mail code, with no device to allow it. Not you? Remove it in Settings → Devices",
+"Вход по новому коду из e-mail, без подтверждения на устройстве. Не вы? Удалите его в Настройки → Устройства"
+],
+[
+"Account e-mail",
+"E-mail аккаунта"
+],
+[
+"Not known yet",
+"Пока неизвестен"
+],
+[
+"Sign out of this device",
+"Выйти на этом устройстве"
+],
+[
+"Sign out of this device?",
+"Выйти на этом устройстве?"
+],
+[
+"Your account and its tasks stay; their copy on this computer is deleted",
+"Аккаунт и его задачи остаются; их копия на этом компьютере удаляется"
+],
+[
+"This computer leaves your Ondaero account and stops syncing. Your tasks stay in the account and on your other devices, and their copy on this computer is deleted. Tasks kept on this device stay here.",
+"Этот компьютер выходит из аккаунта Ondaero и перестаёт синхронизироваться. Задачи остаются в аккаунте и на других устройствах, а их копия на этом компьютере удаляется. Задачи, сохранённые на этом устройстве, остаются здесь."
+],
+[
+"Signed in to your Ondaero account",
+"Вход в аккаунт Ondaero выполнен"
+],
+[
+"Connected • your devices sync through it",
+"Подключено • ваши устройства синхронизируются через него"
+],
+[
+"The e-mail changes with a code sent to the new address; not here yet",
+"E-mail меняется по коду, отправленному на новый адрес; здесь пока нельзя"
+],
+[
+"Allowed: the new device signs in now",
+"Разрешено: новое устройство входит"
+],
+[
+"This account has as many devices as it may. Remove one first",
+"В этом аккаунте уже предельное число устройств. Сначала удалите одно"
+],
+[
+"It stops syncing at once. To come back it signs in again",
+"Синхронизация прекратится сразу. Чтобы вернуться, на нём нужно войти снова"
 ]
 ]);
 
 /** Lines with a number and a name inside, each made Russian whole. */
 const PATTERNS = [
     [/^Move (\d+) tasks from this device to the hub\?$/, (_m, n) => `Перенести на хаб задачи с этого устройства (${n})?`],
+    [/^Move (\d+) tasks from this device to your account\?$/, (_m, n) => `Перенести в аккаунт задачи с этого устройства (${n})?`],
+    [/^After (\d+) h you can sign in with a new e-mail code alone$/, (_m, n) => `Через ${n} ч можно будет войти только по новому коду из e-mail`],
     [/^Confirm on your other device: it shows (.*)$/, (_m, check) => `Подтвердите на другом устройстве: на нём показано ${check}`],
     [/^It shows ([\d ]+)\. Allow it only if the number on it is the same\.$/, (_m, check) => `На нём показано ${check}. Разрешайте, только если число совпадает.`],
     [/^(.+) wants to join$/, (_m, name) => `${name} хочет подключиться`],
@@ -4888,7 +5054,7 @@ const PATTERNS = [
     [/^Its (\d+) tasks? moves? to “(.*)”$/, (_m, n, name) => `Задачи из него (${n}) перейдут в «${name}»`],
 ];
 
-const STARTS = [["On this device: ", "На этом устройстве: "], ["Delete the column ", "Удалить столбец "], ["Tasks deleted with it: ", "Вместе с ним удалятся задачи: "], ["Tasks deleted: ", "Удалено задач: "], ["Delete the list ", "Удалить список "], ["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
+const STARTS = [["On this device: ", "На этом устройстве: "], ["Delete the column ", "Удалить столбец "], ["Tasks deleted with it: ", "Вместе с ним удалятся задачи: "], ["Tasks deleted: ", "Удалено задач: "], ["Delete the list ", "Удалить список "], ["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Moved to your account: ", "Перенесено в аккаунт: "], ["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
 
 const DATE_WORDS = new Map([["AM", "AM"], ["APRIL", "АПРЕЛЬ"], ["AUGUST", "АВГУСТ"], ["Apr", "апр"], ["April", "Апрель"], ["Aug", "авг"], ["August", "Август"], ["DECEMBER", "ДЕКАБРЬ"], ["Dec", "дек"], ["December", "Декабрь"], ["FEBRUARY", "ФЕВРАЛЬ"], ["Feb", "фев"], ["February", "Февраль"], ["Fri", "Пт"], ["Friday", "Пятница"], ["JANUARY", "ЯНВАРЬ"], ["JULY", "ИЮЛЬ"], ["JUNE", "ИЮНЬ"], ["Jan", "янв"], ["January", "Январь"], ["Jul", "июл"], ["July", "Июль"], ["Jun", "июн"], ["June", "Июнь"], ["MARCH", "МАРТ"], ["MAY", "МАЙ"], ["Mar", "мар"], ["March", "Март"], ["May", "мая"], ["Mon", "Пн"], ["Monday", "Понедельник"], ["NOVEMBER", "НОЯБРЬ"], ["Nov", "ноя"], ["November", "Ноябрь"], ["OCTOBER", "ОКТЯБРЬ"], ["Oct", "окт"], ["October", "Октябрь"], ["PM", "PM"], ["SEPTEMBER", "СЕНТЯБРЬ"], ["Sat", "Сб"], ["Saturday", "Суббота"], ["Sep", "сен"], ["September", "Сентябрь"], ["Sun", "Вс"], ["Sunday", "Воскресенье"], ["Thu", "Чт"], ["Thursday", "Четверг"], ["Today", "Сегодня"], ["Tue", "Вт"], ["Tuesday", "Вторник"], ["Wed", "Ср"], ["Wednesday", "Среда"]]);
 

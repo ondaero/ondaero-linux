@@ -105,3 +105,23 @@ test('Welcome v2 (three ways to start, the Ondaero account, your own server) is 
     assert.equal(tr('Step-by-step guide: Docker, Raspberry Pi or NAS.'),
         'Пошаговая инструкция: Docker, Raspberry Pi или NAS.');
 });
+
+test('signing in to an Ondaero account is Russian, every problem too; the e-mail and numbers stay as given', async () => {
+    const {CLOUD_PROBLEMS, signedInNotice} = await import('../../gnome-extension/src/cloudRules.js');
+    for (const words of Object.values(CLOUD_PROBLEMS))
+        assert.notEqual(tr(words), words, words);
+    for (const via of ['email', 'approved', 'recovery']) {
+        const {title, body} = signedInNotice({device: {name: 'Phone'}, via}, true);
+        assert.equal(tr(title), 'Новое устройство: Phone');
+        assert.notEqual(tr(body), body, body);
+    }
+    assert.equal(tr('Type the 6-digit code from the e-mail'), 'Введите код из 6 цифр из письма');
+    assert.equal(tr('After 5 h you can sign in with a new e-mail code alone'),
+        'Через 5 ч можно будет войти только по новому коду из e-mail');
+    assert.equal(tr('Move 3 tasks from this device to your account?'),
+        'Перенести в аккаунт задачи с этого устройства (3)?');
+    assert.equal(tr('Moved to your account: 2'), 'Перенесено в аккаунт: 2');
+    assert.equal(tr('Signed in as %s'), 'Вход выполнен: %s');
+    assert.equal(tr('Sign out of this device'), 'Выйти на этом устройстве');
+    assert.equal(tr('anna@example.com'), 'anna@example.com');
+});
