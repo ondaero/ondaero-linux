@@ -12,7 +12,7 @@ import PangoCairo from 'gi://PangoCairo';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {DesktopAppInfo} from './src/appInfo.js';
-import {devicesOffer} from './src/cloudRules.js';
+import * as CloudRules from './src/cloudRules.js';
 import * as HubLink from './src/hubLink.js';
 import {Bot, COLORS, NATURAL, SHAPES, paletteFor} from './src/bot.js';
 import {paintRim} from './src/glow.js';
@@ -199,9 +199,55 @@ export default class IslePreferences extends ExtensionPreferences {
             const signedIn = new Adw.ActionRow({subtitle: 'Asking the hub\u2026'});
             group.add(signedIn);
             const account = new Adw.ActionRow({title: 'Account e-mail', subtitle_selectable: true, visible: cloud,
-                css_classes: ['property'], tooltip_text: Style.say('The e-mail changes with a code sent to the ' +
-                    'new address; not here yet')});
+                css_classes: ['property']});
             group.add(account);
+            // A cloud account's e-mail changes with a code sent to the new address (docs/api.md, Changing the
+            // e-mail): the new address, then that code.
+            const newEmail = new Adw.EntryRow({title: 'New e-mail', show_apply_button: true, visible: false,
+                input_purpose: Gtk.InputPurpose.EMAIL});
+            const emailCode = new Adw.EntryRow({title: 'Code from the new e-mail', show_apply_button: true,
+                visible: false, input_purpose: Gtk.InputPurpose.DIGITS});
+            group.add(newEmail);
+            group.add(emailCode);
+            const said = outcome => HubLink.PROBLEMS[outcome.problem] ?? HubLink.PROBLEMS.cloudNotReached;
+            newEmail.connect('apply', async () => {
+                if (!OnboardingRules.emailValid(newEmail.text)) {
+                    toast('Check the e-mail');
+                    return;
+                }
+                newEmail.sensitive = false;
+                const outcome = await HubLink.changeEmail({email: newEmail.text.trim().toLowerCase()});
+                newEmail.sensitive = true;
+                if (outcome.problem) {
+                    toast(said(outcome));
+                } else if (outcome.pending) {
+                    emailCode.visible = true;
+                    emailCode.grab_focus();
+                    toast('A code is on its way to the new e-mail');
+                } else {
+                    newEmail.text = '';
+                    show();
+                }
+            });
+            emailCode.connect('apply', async () => {
+                const code = CloudRules.sixDigits(emailCode.text);
+                if (!code) {
+                    toast('Type the 6-digit code from the e-mail');
+                    return;
+                }
+                emailCode.sensitive = false;
+                const outcome = await HubLink.changeEmail({email_code: code});
+                emailCode.sensitive = true;
+                if (outcome.problem) {
+                    toast(said(outcome));
+                    return;
+                }
+                newEmail.text = '';
+                emailCode.text = '';
+                emailCode.visible = false;
+                toast('E-mail changed');
+                fill();
+            });
             const name = new Adw.EntryRow({title: 'Your name', show_apply_button: true, visible: false});
             const email = new Adw.EntryRow({title: 'E-mail (optional)', show_apply_button: true, visible: false,
                 input_purpose: Gtk.InputPurpose.EMAIL});
@@ -257,6 +303,48 @@ export default class IslePreferences extends ExtensionPreferences {
                 }));
             leave.add_suffix(leaveButton);
             group.add(leave);
+            // Deleting a cloud account: a code to its e-mail first, then that code.
+            const remove = new Adw.ActionRow({title: 'Delete account', visible: cloud,
+                subtitle: 'The account, its devices, and its tasks no one else shares'});
+            const removeButton = new Gtk.Button({label: 'Delete\u2026', valign: Gtk.Align.CENTER,
+                css_classes: ['destructive-action']});
+            remove.add_suffix(removeButton);
+            group.add(remove);
+            const removeCode = new Adw.EntryRow({title: 'Code to delete the account', show_apply_button: true,
+                visible: false, input_purpose: Gtk.InputPurpose.DIGITS});
+            group.add(removeCode);
+            removeButton.connect('clicked', () => confirm('Delete your Ondaero account?',
+                'Your account, all its devices and the tasks, lists and files no one else shares are deleted for ' +
+                'good. What you wrote in shared workspaces stays, by \u201cDeleted account\u201d. A code is sent to ' +
+                'your e-mail to confirm.', 'Send code', async () => {
+                    removeButton.sensitive = false;
+                    const problem = await HubLink.deleteAccountCode();
+                    removeButton.sensitive = true;
+                    if (problem) {
+                        toast(HubLink.PROBLEMS[problem] ?? HubLink.PROBLEMS.cloudNotReached);
+                        return;
+                    }
+                    removeCode.visible = true;
+                    removeCode.grab_focus();
+                    toast('A code is on its way to your e-mail');
+                }));
+            removeCode.connect('apply', async () => {
+                const code = CloudRules.sixDigits(removeCode.text);
+                if (!code) {
+                    toast('Type the 6-digit code from the e-mail');
+                    return;
+                }
+                removeCode.sensitive = false;
+                const problem = await HubLink.deleteAccount(code);
+                removeCode.sensitive = true;
+                if (problem) {
+                    toast(HubLink.PROBLEMS[problem] ?? HubLink.PROBLEMS.cloudNotReached);
+                    return;
+                }
+                toast('Account deleted');
+                shared.link?.connectNow();
+                fill();
+            });
             // The hub's word: written into the rows, unless what is in them was typed and not saved yet.
             const show = () => {
                 const link = shared.link;
@@ -278,6 +366,8 @@ export default class IslePreferences extends ExtensionPreferences {
                 const editable = Boolean(link?.online) && OnboardingRules.profileSupported(me, link.state.caps);
                 name.visible = editable;
                 email.visible = editable && !cloud;
+                newEmail.visible = cloud && Boolean(link?.online);
+                remove.visible = cloud && Boolean(link?.online);
                 if (editable && !typed) {
                     writing = true;
                     name.text = me.name ?? '';
@@ -417,7 +507,7 @@ export default class IslePreferences extends ExtensionPreferences {
             heard = null;
             const hub = HubLink.loadHub();
             if (HubLink.hubJoined(hub)) {
-                const offer = devicesOffer(hub, shared.link?.state.caps);
+                const offer = CloudRules.devicesOffer(hub, shared.link?.state.caps);
                 const showProfile = profile(hub, offer);
                 if (offer.addDevice)
                     addDevice();
