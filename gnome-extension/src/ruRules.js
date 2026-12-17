@@ -4169,10 +4169,66 @@ const LINES = new Map([
 [
 "Ondaero’s words here and in the island; System follows the session",
 "Слова Ondaero здесь и в острове; «Система» — как в сеансе"
+],
+[
+"Task deleted",
+"Задача удалена"
+],
+[
+"List actions",
+"Действия со списком"
+],
+[
+"New list…",
+"Новый список…"
+],
+[
+"Rename list…",
+"Переименовать список…"
+],
+[
+"Clear completed",
+"Удалить выполненные"
+],
+[
+"Delete list…",
+"Удалить список…"
+],
+[
+"It has no tasks",
+"В нём нет задач"
+],
+[
+"List deleted",
+"Список удалён"
+],
+[
+"List deleted; the hub hears of it once reached",
+"Список удалён; хаб узнает об этом, когда будет доступен"
+],
+[
+"The default list cannot be deleted",
+"Список по умолчанию нельзя удалить"
+],
+[
+"You cannot delete this list",
+"Вы не можете удалить этот список"
+],
+[
+"The hub kept the list",
+"Хаб оставил список"
+],
+[
+"Add a task here, or put one in My day from its page",
+"Добавьте задачу здесь или включите её в «Мой день» на её странице"
+],
+[
+"Add one above",
+"Добавьте задачу выше"
 ]
 ]);
 
-const STARTS = [["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
+const STARTS = [["Tasks deleted with it: ", "Вместе с ним удалятся задачи: "], ["Tasks deleted: ", "Удалено задач: "], ["Delete the list ", "Удалить список "], ["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
 
 const DATE_WORDS = new Map([["AM", "AM"], ["APRIL", "АПРЕЛЬ"], ["AUGUST", "АВГУСТ"], ["Apr", "апр"], ["April", "Апрель"], ["Aug", "авг"], ["August", "Август"], ["DECEMBER", "ДЕКАБРЬ"], ["Dec", "дек"], ["December", "Декабрь"], ["FEBRUARY", "ФЕВРАЛЬ"], ["Feb", "фев"], ["February", "Февраль"], ["Fri", "Пт"], ["Friday", "Пятница"], ["JANUARY", "ЯНВАРЬ"], ["JULY", "ИЮЛЬ"], ["JUNE", "ИЮНЬ"], ["Jan", "янв"], ["January", "Январь"], ["Jul", "июл"], ["July", "Июль"], ["Jun", "июн"], ["June", "Июнь"], ["MARCH", "МАРТ"], ["MAY", "МАЙ"], ["Mar", "мар"], ["March", "Март"], ["May", "мая"], ["Mon", "Пн"], ["Monday", "Понедельник"], ["NOVEMBER", "НОЯБРЬ"], ["Nov", "ноя"], ["November", "Ноябрь"], ["OCTOBER", "ОКТЯБРЬ"], ["Oct", "окт"], ["October", "Октябрь"], ["PM", "PM"], ["SEPTEMBER", "СЕНТЯБРЬ"], ["Sat", "Сб"], ["Saturday", "Суббота"], ["Sep", "сен"], ["September", "Сентябрь"], ["Sun", "Вс"], ["Sunday", "Воскресенье"], ["Thu", "Чт"], ["Thursday", "Четверг"], ["Today", "Сегодня"], ["Tue", "Вт"], ["Tuesday", "Вторник"], ["Wed", "Ср"], ["Wednesday", "Среда"]]);
 

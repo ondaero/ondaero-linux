@@ -6,21 +6,20 @@
 // never changed. Changes made while the hub is away are kept and sent once it is reached.
 
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 
-import {patched} from './ruPatch.js';
-import {tr} from './ruRules.js';
+import {deleteButton, emptyRow, emptyState, removeButton, say} from './prefsStyle.js';
 import * as Rules from './taskRules.js';
 import {TasksLink, newId} from './tasksLink.js';
+import {UndoQueue} from './undoQueue.js';
 import {onClose} from './windowScope.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const REPEAT_NAMES = ['Never', 'Every day', 'Every week', 'Every month', 'Every year'];
-
-/** Text a GTK model or a tooltip holds (the Russian patch reaches labels only). */
-const say = text => patched() ? tr(text) : text;
 
 const today = () => Rules.dayOf(new Date());
 
@@ -113,6 +112,11 @@ export function tasksPage(window) {
     const link = new TasksLink(what => {
         if (what === 'planning-failed')
             toast('Could not save My day');
+        if (what.startsWith('list-kept:')) {
+            const why = what.slice('list-kept:'.length);
+            toast(why === 'default_list' ? 'The default list cannot be deleted'
+                : why === 'forbidden' ? 'You cannot delete this list' : 'The hub kept the list');
+        }
         if (what.startsWith('comments:')) {
             editor?.commentsChanged(what.slice('comments:'.length));
             return;
@@ -120,8 +124,36 @@ export function tasksPage(window) {
         schedule();
         editor?.stateChanged();
     });
+
+    // Deleted tasks leave at once and wait for their toast's Undo; the delete goes once the toast is gone (and is
+    // kept to send, as any change, while the hub is away).
+    const held = new UndoQueue(ids => {
+        for (const id of ids) {
+            if (link.state.tasks[id])
+                link.delete(id);
+        }
+    });
+    const removeTasks = ids => {
+        const mine = ids.filter(id => link.state.tasks[id] && !Rules.viewOnly(link.state, link.state.tasks[id]));
+        const key = held.hold(mine);
+        if (!key)
+            return;
+        schedule();
+        const made = new Adw.Toast({title: mine.length === 1 ? 'Task deleted' : `Tasks deleted: ${mine.length}`,
+            button_label: say('Undo'), timeout: 5});
+        made.connect('button-clicked', () => {
+            if (held.undo(key))
+                schedule();
+        });
+        made.connect('dismissed', () => held.commit(key));
+        if (window.add_toast)
+            window.add_toast(made);
+        else
+            held.commit(key);
+    };
     onClose(window, () => {
         editor?.flush();
+        held.commitAll();
         link.destroy();
     });
 
@@ -146,14 +178,42 @@ export function tasksPage(window) {
     });
     moveRow.add_suffix(moveButton);
     top.add(moveRow);
-    const listButtons = new Gtk.Box({spacing: 6});
-    const newList = new Gtk.Button({icon_name: 'list-add-symbolic', tooltip_text: say('New list'),
-        css_classes: ['flat']});
-    const renameList = new Gtk.Button({icon_name: 'document-edit-symbolic', tooltip_text: say('Rename list'),
-        css_classes: ['flat']});
-    listButtons.append(renameList);
-    listButtons.append(newList);
-    top.set_header_suffix(listButtons);
+    // What the page's menus do (the list's menu, a task's menu): actions of the page, as `tasks.<name>`.
+    const actions = new Gio.SimpleActionGroup();
+    const action = (name, run, parameter = null) => {
+        const made = new Gio.SimpleAction({name, parameter_type: parameter ? new GLib.VariantType(parameter) : null});
+        made.connect('activate', (_action, value) => run(value?.unpack()));
+        actions.add_action(made);
+        return made;
+    };
+    page.insert_action_group('tasks', actions);
+
+    // The list's menu, where a group's buttons sit on Settings' pages: what can be done with lists here.
+    const listMenu = new Gtk.MenuButton({icon_name: 'view-more-symbolic', css_classes: ['flat'],
+        valign: Gtk.Align.CENTER, tooltip_text: say('List actions')});
+    top.set_header_suffix(listMenu);
+    const menuOfLists = () => {
+        const list = currentList();
+        const state = link.state;
+        const menu = new Gio.Menu();
+        const lists = new Gio.Menu();
+        lists.append(say('New list…'), 'tasks.new-list');
+        if (list && canChangeList(state, list))
+            lists.append(say('Rename list…'), 'tasks.rename-list');
+        menu.append_section(null, lists);
+        if (list && canChangeList(state, list)) {
+            const done = new Gio.Menu();
+            done.append(say('Clear completed'), 'tasks.clear-completed');
+            menu.append_section(null, done);
+        }
+        if (Rules.canDeleteList(state, list, link.local)) {
+            const end = new Gio.Menu();
+            end.append(say('Delete list…'), 'tasks.delete-list');
+            menu.append_section(null, end);
+        }
+        return menu;
+    };
+
     // No apply button: with one shown, Enter emits `apply` instead of `entry-activated` (libadwaita's
     // text_activated_cb), which has not reached addTask on every libadwaita; without it Enter is always
     // `entry-activated`. A plain button beside it adds too.
@@ -176,12 +236,47 @@ export function tasksPage(window) {
         return made;
     };
 
+    // A task's own menu (a right click, or the Menu key), over the row.
+    const taskMenu = (row, task, x, y) => {
+        const menu = new Gio.Menu();
+        const item = (label, name) => {
+            const made = Gio.MenuItem.new(say(label), null);
+            made.set_action_and_target_value(`tasks.${name}`, GLib.Variant.new_string(task.id));
+            menu.append_item(made);
+        };
+        item('Open', 'open-task');
+        if (!Rules.viewOnly(link.state, task)) {
+            item(task.done ? 'Not done' : 'Done', 'toggle-task');
+            const end = new Gio.Menu();
+            const remove = Gio.MenuItem.new(say('Delete task'), null);
+            remove.set_action_and_target_value('tasks.delete-task', GLib.Variant.new_string(task.id));
+            end.append_item(remove);
+            menu.append_section(null, end);
+        }
+        const popover = Gtk.PopoverMenu.new_from_model(menu);
+        popover.has_arrow = false;
+        popover.set_parent(row);
+        if (x !== undefined)
+            popover.pointing_to = new Gdk.Rectangle({x: Math.round(x), y: Math.round(y), width: 1, height: 1});
+        // Taken off the row once closed, after its item has had its say.
+        popover.connect('closed', () => GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            popover.unparent();
+            return GLib.SOURCE_REMOVE;
+        }));
+        popover.popup();
+    };
+
+    // After Delete on a row, the next row (or the one before) takes the focus once the rows are drawn again.
+    let focusNext = null;
+    const shownRows = new Map();
+
     const taskRow = (task, showList) => {
         const state = link.state;
+        const viewer = Rules.viewOnly(state, task);
         const row = new Adw.ActionRow({title: task.title || 'Untitled', subtitle: chips(state, task, {list: showList}),
             use_markup: false, activatable: true, subtitle_lines: 2});
         const check = new Gtk.CheckButton({active: task.done, valign: Gtk.Align.CENTER,
-            sensitive: !Rules.viewOnly(state, task), tooltip_text: say(task.done ? 'Not done' : 'Done')});
+            sensitive: !viewer, tooltip_text: say(task.done ? 'Not done' : 'Done')});
         check.add_css_class('selection-mode');
         check.connect('toggled', () => link.put({...link.state.tasks[task.id], done: check.active}));
         row.add_prefix(check);
@@ -190,8 +285,34 @@ export function tasksPage(window) {
                 tooltip_text: say('Waiting for hub confirmation')}));
         if (task.pinned)
             row.add_suffix(new Gtk.Image({icon_name: 'view-pin-symbolic', tooltip_text: say('Pinned')}));
+        if (!viewer) {
+            const remove = deleteButton('Delete task');
+            remove.connect('clicked', () => removeTasks([task.id]));
+            row.add_suffix(remove);
+        }
         row.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
         row.connect('activated', () => openEditor(task.id));
+        const click = new Gtk.GestureClick({button: Gdk.BUTTON_SECONDARY});
+        click.connect('pressed', (gesture, _n, x, y) => {
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED);
+            taskMenu(row, task, x, y);
+        });
+        row.add_controller(click);
+        const keys = new Gtk.EventControllerKey();
+        keys.connect('key-pressed', (_c, keyval, _code, modifiers) => {
+            if (keyval === Gdk.KEY_Menu || (keyval === Gdk.KEY_F10 && modifiers & Gdk.ModifierType.SHIFT_MASK)) {
+                taskMenu(row, task);
+                return true;
+            }
+            if (viewer || (keyval !== Gdk.KEY_Delete && keyval !== Gdk.KEY_KP_Delete))
+                return false;
+            const near = row.get_next_sibling() ?? row.get_prev_sibling();
+            focusNext = [...shownRows].find(([, other]) => other === near)?.[0] ?? null;
+            removeTasks([task.id]);
+            return true;
+        });
+        row.add_controller(keys);
+        shownRows.set(task.id, row);
         if (task.done)
             row.add_css_class('dim-label');
         return row;
@@ -199,7 +320,8 @@ export function tasksPage(window) {
 
     const fillRows = (target, tasks, showList, empty) => {
         if (!tasks.length) {
-            target.add(new Adw.ActionRow({title: empty, css_classes: ['dim-label']}));
+            if (empty)
+                target.add(emptyRow(empty));
             return;
         }
         for (const task of tasks)
@@ -222,6 +344,8 @@ export function tasksPage(window) {
             settingSpaces = false;
         }
         const state = Rules.inSpace(link.state, spaceId);
+        // What the rows show: tasks deleted a moment ago, waiting on their Undo, left out.
+        const shown = Rules.withoutTasks(state, held.hidden());
         // The views' names; the one shown kept (a list gone: My day).
         const made = viewsOf(state);
         if (JSON.stringify(made) !== JSON.stringify(views)) {
@@ -244,39 +368,67 @@ export function tasksPage(window) {
         moveRow.title = `Tasks made before joining: ${left}`;
         const list = currentList();
         add.visible = link.status !== 'none' && (!list || canChangeList(state, list));
-        newList.sensitive = link.online || link.local;
-        renameList.visible = Boolean(list) && canChangeList(state, list);
-        renameList.sensitive = link.online || link.local;
+        const reached = link.online || link.local;
+        actions.lookup_action('new-list').enabled = reached;
+        actions.lookup_action('rename-list').enabled = reached;
+        actions.lookup_action('clear-completed').enabled = Boolean(list) &&
+            Rules.completedIn(shown, list.id).length > 0;
+        listMenu.menu_model = menuOfLists();
 
         clear();
+        shownRows.clear();
         if (link.status === 'none' && Object.keys(state.tasks).length === 0)
             return;
         if (view === 'myday') {
-            const tasks = Rules.myDay(state, today(), true);
+            const tasks = Rules.myDay(shown, today(), true);
             const open = tasks.filter(t => !t.done);
-            fillRows(group(dayName(today()), 'Planned for today and pinned'), open, true, 'Nothing planned for today');
+            const planned = group(dayName(today()), 'Planned for today and pinned');
+            if (open.length)
+                fillRows(planned, open, true, '');
+            else
+                planned.add(emptyState('Nothing planned for today', 'Add a task here, or put one in My day from its page',
+                    'object-select-symbolic'));
             const done = tasks.filter(t => t.done);
             if (done.length)
                 fillRows(group(`Done ${done.length}`), done, true, '');
         } else if (view === 'week') {
-            for (const [day, tasks] of Rules.week(state, today())) {
+            for (const [day, tasks] of Rules.week(shown, today())) {
                 if (tasks.length || day === today())
                     fillRows(group(dayName(day)), tasks, true, 'Nothing due');
             }
         } else if (view === 'all') {
-            const tasks = Object.values(state.tasks);
-            fillRows(group('All tasks'), tasks.filter(t => !t.done), true, 'No tasks');
+            const tasks = Object.values(shown.tasks);
+            const all = group('All tasks');
+            if (tasks.some(t => !t.done))
+                fillRows(all, tasks.filter(t => !t.done), true, '');
+            else
+                all.add(emptyState('No tasks', 'Add one above', 'object-select-symbolic'));
             const done = tasks.filter(t => t.done);
             if (done.length)
                 fillRows(group(`Done ${done.length}`), done, true, '');
         } else if (list) {
-            const tasks = Rules.inList(state, list.id, true);
+            const tasks = Rules.inList(shown, list.id, true);
             const viewer = !canChangeList(state, list);
-            fillRows(group(list.name, viewer ? 'You can only view this list' : ''), tasks.filter(t => !t.done),
-                false, 'No tasks');
+            const open = group(list.name, viewer ? 'You can only view this list' : '');
+            if (tasks.some(t => !t.done))
+                fillRows(open, tasks.filter(t => !t.done), false, '');
+            else
+                open.add(emptyState('No tasks', viewer ? '' : 'Add one above', 'object-select-symbolic'));
             const done = tasks.filter(t => t.done);
-            if (done.length)
-                fillRows(group(`Done ${done.length}`), done, false, '');
+            if (done.length) {
+                const doneGroup = group(`Done ${done.length}`);
+                if (!viewer) {
+                    const clearDone = new Gtk.Button({label: 'Clear completed', css_classes: ['flat'],
+                        valign: Gtk.Align.CENTER, action_name: 'tasks.clear-completed'});
+                    doneGroup.header_suffix = clearDone;
+                }
+                fillRows(doneGroup, done, false, '');
+            }
+        }
+        // The focus where Delete left it.
+        if (focusNext) {
+            shownRows.get(focusNext)?.grab_focus();
+            focusNext = null;
         }
     };
     const schedule = () => {
@@ -355,7 +507,7 @@ export function tasksPage(window) {
         });
         dialog.present(window);
     };
-    newList.connect('clicked', () => {
+    action('new-list', () => {
         const spaces = link.state.spaces.filter(s => s.role !== 'viewer');
         askName('New list', '', spaces, (name, spaceId) => {
             const id = newId();
@@ -366,16 +518,52 @@ export function tasksPage(window) {
             }
         });
     });
-    renameList.connect('clicked', () => {
+    action('rename-list', () => {
         const list = currentList();
         if (list)
             askName('Rename list', list.name, [], name => link.putList({id: list.id, name}));
     });
+    // A list's done tasks deleted together, with one Undo.
+    action('clear-completed', () => {
+        const list = currentList();
+        if (list)
+            removeTasks(Rules.completedIn(Rules.withoutTasks(link.state, held.hidden()), list.id));
+    });
+    // A list deleted with its tasks, once asked: how many go with it said first.
+    action('delete-list', () => {
+        const list = currentList();
+        if (!Rules.canDeleteList(link.state, list, link.local))
+            return;
+        const count = Rules.inList(link.state, list.id, true).length;
+        const dialog = new Adw.AlertDialog({heading: `Delete the list “${list.name}”?`,
+            body: count ? `Tasks deleted with it: ${count}` : 'It has no tasks'});
+        dialog.add_response('cancel', 'Cancel');
+        dialog.add_response('go', 'Delete');
+        dialog.set_response_appearance('go', Adw.ResponseAppearance.DESTRUCTIVE);
+        dialog.default_response = 'cancel';
+        dialog.close_response = 'cancel';
+        dialog.connect('response', (_d, response) => {
+            if (response !== 'go' || !link.deleteList(list.id))
+                return;
+            view = 'myday';
+            views = [];
+            schedule();
+            toast(link.online || link.local ? 'List deleted' : 'List deleted; the hub hears of it once reached');
+        });
+        dialog.present(window);
+    });
+    action('open-task', id => openEditor(id), 's');
+    action('toggle-task', id => {
+        const task = link.state.tasks[id];
+        if (task && !Rules.viewOnly(link.state, task))
+            link.put({...task, done: !task.done});
+    }, 's');
+    action('delete-task', id => removeTasks([id]), 's');
 
     // A task's page, pushed over the window.
     const openEditor = id => {
         editor?.flush();
-        const made = taskEditor(window, link, id, toast, () => {
+        const made = taskEditor(window, link, id, toast, removeTasks, () => {
             if (editor === made)
                 editor = null;
         });
@@ -420,7 +608,7 @@ function timeOfMoment(ms) {
  * A task's page: every change kept at once (text a moment after typing stops), so nothing is lost by going back.
  * Returns {flush, stateChanged, commentsChanged}.
  */
-function taskEditor(window, link, id, toast, onGone) {
+function taskEditor(window, link, id, toast, remove, onGone) {
     const state = () => link.state;
     const copy = task => task ? JSON.parse(JSON.stringify(task)) : null;
     let draft = copy(state().tasks[id]);
@@ -685,14 +873,13 @@ function taskEditor(window, link, id, toast, onGone) {
                 save();
             });
             row.add_prefix(check);
-            const remove = new Gtk.Button({icon_name: 'user-trash-symbolic', valign: Gtk.Align.CENTER,
-                css_classes: ['flat'], tooltip_text: say('Remove the step')});
-            remove.connect('clicked', () => {
+            const drop = removeButton('Remove the step');
+            drop.connect('clicked', () => {
                 draft.subtasks = draft.subtasks.filter(s => s.id !== step.id);
                 showSteps();
                 save();
             });
-            row.add_suffix(remove);
+            row.add_suffix(drop);
             stepGroup.add(row);
             stepRows.push(row);
         }
@@ -765,16 +952,16 @@ function taskEditor(window, link, id, toast, onGone) {
                     toast(problem === 'offline' ? 'The hub is not reached' : 'The file did not open');
             });
             if (!viewer) {
-                const remove = new Gtk.Button({icon_name: 'user-trash-symbolic', valign: Gtk.Align.CENTER,
-                    css_classes: ['flat'], tooltip_text: say('Remove the file'), sensitive: link.online});
-                remove.connect('clicked', async () => {
-                    remove.sensitive = false;
+                const drop = removeButton('Remove the file');
+                drop.sensitive = link.online;
+                drop.connect('clicked', async () => {
+                    drop.sensitive = false;
                     if (!await link.detach(id, file.id)) {
-                        remove.sensitive = true;
+                        drop.sensitive = true;
                         toast('The file was not removed');
                     }
                 });
-                row.add_suffix(remove);
+                row.add_suffix(drop);
             }
             fileGroup.add(row);
             fileRows.push(row);
@@ -816,10 +1003,10 @@ function taskEditor(window, link, id, toast, onGone) {
             const row = new Adw.ActionRow({title: comment.text, use_markup: false, title_lines: 0,
                 subtitle: `${comment.by === me ? 'Me' : comment.by_name ?? ''} · ${momentName(comment.created_ms)}`});
             if (comment.by === me && !viewer) {
-                const remove = new Gtk.Button({icon_name: 'user-trash-symbolic', valign: Gtk.Align.CENTER,
-                    css_classes: ['flat'], tooltip_text: say('Delete the comment'), sensitive: link.online});
-                remove.connect('clicked', () => link.uncomment(comment.id));
-                row.add_suffix(remove);
+                const drop = deleteButton('Delete the comment');
+                drop.sensitive = link.online;
+                drop.connect('clicked', () => link.uncomment(comment.id));
+                row.add_suffix(drop);
             }
             talkGroup.add(row);
             talkRows.push(row);
@@ -840,30 +1027,23 @@ function taskEditor(window, link, id, toast, onGone) {
     if (Rules.shared(state(), draft))
         link.askComments(id);
 
-    // Deleting it.
+    // Deleting it: from the header and at the end, back to the list with an Undo there (no question asked). What
+    // was being typed is kept first, so Undo brings it back as it was.
     if (!viewer) {
+        const deleteIt = () => {
+            flush();
+            window.pop_subpage();
+            remove([id]);
+        };
+        const headerDelete = deleteButton('Delete task');
+        headerDelete.connect('clicked', deleteIt);
+        header.pack_end(headerDelete);
         const end = new Adw.PreferencesGroup();
         body.add(end);
-        const remove = new Gtk.Button({label: 'Delete task', halign: Gtk.Align.CENTER,
+        const bottomDelete = new Gtk.Button({label: 'Delete task', halign: Gtk.Align.CENTER,
             css_classes: ['destructive-action', 'pill']});
-        remove.connect('clicked', () => {
-            const dialog = new Adw.AlertDialog({heading: 'Delete this task?',
-                body: 'It goes from all your devices'});
-            dialog.add_response('cancel', 'Cancel');
-            dialog.add_response('go', 'Delete');
-            dialog.set_response_appearance('go', Adw.ResponseAppearance.DESTRUCTIVE);
-            dialog.connect('response', (_d, response) => {
-                if (response !== 'go')
-                    return;
-                if (typing)
-                    GLib.source_remove(typing);
-                typing = 0;
-                link.delete(id);
-                window.pop_subpage();
-            });
-            dialog.present(window);
-        });
-        end.add(remove);
+        bottomDelete.connect('clicked', deleteIt);
+        end.add(bottomDelete);
     }
 
     // A viewer sees everything and changes nothing; a file still opens.

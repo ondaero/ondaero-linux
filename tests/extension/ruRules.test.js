@@ -27,3 +27,13 @@ test('the workspace, onboarding and moving lines of Tasks and Devices are Russia
     assert.equal(tr('Moved to the hub: 2'), 'Перенесено на хаб: 2');
     assert.equal(tr('Could not save My day'), 'Не удалось сохранить «Мой день»');
 });
+
+test('deleting tasks and lists, and the language row, are Russian', () => {
+    assert.equal(tr('Task deleted'), 'Задача удалена');
+    assert.equal(tr('Tasks deleted: 3'), 'Удалено задач: 3');
+    assert.equal(tr('Tasks deleted with it: 4'), 'Вместе с ним удалятся задачи: 4');
+    assert.equal(tr('Delete the list “Home”?'), 'Удалить список “Home”?');
+    assert.equal(tr('Clear completed'), 'Удалить выполненные');
+    assert.equal(tr('The default list cannot be deleted'), 'Список по умолчанию нельзя удалить');
+    assert.equal(tr('General'), 'Общие');
+});
