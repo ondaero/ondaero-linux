@@ -154,7 +154,13 @@ export function tasksPage(window) {
     listButtons.append(renameList);
     listButtons.append(newList);
     top.set_header_suffix(listButtons);
-    const add = new Adw.EntryRow({title: 'Add a task', show_apply_button: true});
+    // No apply button: with one shown, Enter emits `apply` instead of `entry-activated` (libadwaita's
+    // text_activated_cb), which has not reached addTask on every libadwaita; without it Enter is always
+    // `entry-activated`. A plain button beside it adds too.
+    const add = new Adw.EntryRow({title: 'Add a task'});
+    const addButton = new Gtk.Button({icon_name: 'list-add-symbolic', valign: Gtk.Align.CENTER,
+        css_classes: ['flat'], tooltip_text: say('Add the task')});
+    add.add_suffix(addButton);
     top.add(add);
 
     let groups = [];
@@ -298,14 +304,20 @@ export function tasksPage(window) {
         }
     });
 
-    const addTask = () => {
-        if (!add.text.trim())
+    // Each step logged (never the title), so a try that adds nothing shows where it stopped.
+    const addTask = signal => {
+        const title = add.text.trim();
+        console.log(`Ondaero tasks: add on ${signal} (${title.length} characters)`);
+        if (!title)
             return;
         const task = Rules.newTaskForView(link.state, view, spaceId, add.text, today(), newId);
         if (!task) {
+            console.log(`Ondaero tasks: add refused: no writable list (${link.state.spaces.length} spaces known)`);
             toast('Choose a writable list before adding a task');
             return;
         }
+        console.log(`Ondaero tasks: add built ${task.id.slice(0, 8)} in ${task.list_id?.slice(0, 8) ?? 'no list'} ` +
+            `(${view.startsWith('list:') ? 'list' : view})`);
         // A hub with a My day for each person keeps the choice apart (shown at once, sent once it has the task);
         // otherwise My day is the task's plan_day, as before.
         const personal = view === 'myday' && Rules.personalPlans(link.state);
@@ -316,8 +328,9 @@ export function tasksPage(window) {
             link.plan(task.id, today());
         add.text = '';
     };
-    add.connect('apply', addTask);
-    add.connect('entry-activated', addTask);
+    add.connect('entry-activated', () => addTask('entry-activated'));
+    add.connect('apply', () => addTask('apply'));
+    addButton.connect('clicked', () => addTask('button'));
 
     // A list made or renamed: its name asked in a small dialog.
     const askName = (heading, initial, spaces, then) => {

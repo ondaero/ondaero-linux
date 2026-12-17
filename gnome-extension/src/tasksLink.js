@@ -129,12 +129,13 @@ export class TasksLink {
 
     /** A task changed or made here (every field it has; the hub merges). */
     put(task) {
-        console.log(`Ondaero tasks: put ${String(task.id).slice(0, 8)} (${this.status})`);
         const change = Rules.changeHere(this.state, task, this.now());
+        let how = 'kept here';
         if (this.local)
             delete this.state.unsent[task.id];
         else
-            this._send(change);
+            how = this._send(change) ? 'sent' : 'queued';
+        console.log(`Ondaero tasks: put ${String(task.id).slice(0, 8)} ${how} (${this.status})`);
         this._changed('state');
     }
 
@@ -418,11 +419,13 @@ export class TasksLink {
     _send(message) {
         // Offline, a task's change waits in `unsent` (sent again with the next welcome); the rest needs the line.
         if (!this._connection || !this.online)
-            return;
+            return false;
         try {
             this._connection.send_text(JSON.stringify(message));
+            return true;
         } catch (e) {
             console.warn(`Ondaero tasks: send: ${e.message}`);
+            return false;
         }
     }
 
