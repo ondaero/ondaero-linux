@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Getting a computer onto a hub (ondaero onboarding-spec.md, C1–C11), with nothing of GNOME around it: what a code,
+// a pasted ondaero://join link or a hub found on the network says, whether Welcome opens, what a profile change and an
+// approval send, and which older hub falls back to what. Settings (prefs.js, onboardingPage.js) and the island
+// (extension.js, sync.js) ask through these.
+
+/** The hub's device port when an address gives none (also after https://). */
+export const HUB_PORT = 47801;
+
+/** A code as typed or scanned: letters and digits, upper case. */
+export function normal(code) {
+    return String(code ?? '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
+/** "ABCDEFGHJKLM" → "ABCD-EFGH-JKLM", as the hub shows it. */
+export function shown(code) {
+    return normal(code).match(/.{1,4}/g)?.join('-') ?? '';
+}
+
+/** "123456" → "123 456", the number two devices compare. */
+export function formatCheck(check) {
+    const digits = String(check ?? '').replace(/\D/g, '');
+    return digits.length === 6 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
+}
+
+/** What a typed code is: 'device' (12 letters: another device's, an invite's or a setup code), 'email' (8), or ''. */
+export function codeKind(code) {
+    const length = normal(code).length;
+    return length === 12 ? 'device' : length === 8 ? 'email' : '';
+}
+
+/**
+ * An ondaero://join link (from Add a device or Invite a person): {code, fingerprint, hosts, port, name}, or null when
+ * the text is not one. `a` may list several hosts, comma-separated.
+ */
+export function parseJoinLink(text) {
+    const value = String(text ?? '').trim();
+    const match = value.match(/^ondaero:\/\/join\/?\?(.*)$/i);
+    if (!match)
+        return null;
+    const params = new Map();
+    for (const part of match[1].split('&')) {
+        const at = part.indexOf('=');
+        if (at <= 0)
+            continue;
+        let said;
+        try {
+            said = decodeURIComponent(part.slice(at + 1).replace(/\+/g, ' '));
+        } catch {
+            return null;
+        }
+        params.set(part.slice(0, at), said);
+    }
+    const code = normal(params.get('c'));
+    const fingerprint = String(params.get('fp') ?? '').toLowerCase();
+    const hosts = String(params.get('a') ?? '').split(',').map(host => host.trim()).filter(Boolean);
+    const port = Number(params.get('p') ?? HUB_PORT);
+    if (!codeKind(code) || !/^[0-9a-f]{64}$/.test(fingerprint) || hosts.length === 0 || !Number.isInteger(port) ||
+        port < 1 || port > 65535)
+        return null;
+    return {code, fingerprint, hosts, port, name: String(params.get('n') ?? '').slice(0, 80)};
+}
+
+/** A host and port as people read them: "hub.lan", "hub.lan:4443", "[fd00::1]:4443"; the usual port left out. */
+export function addressOf(host, port = HUB_PORT) {
+    const bare = String(host ?? '');
+    const named = bare.includes(':') ? `[${bare}]` : bare;
+    return Number(port) === HUB_PORT ? bare : `${named}:${port}`;
+}
+
+/** A certificate fingerprint as the Advanced line shows it: upper-case hex in groups of eight. */
+export function fingerprintShown(fingerprint) {
+    return String(fingerprint ?? '').toUpperCase().replace(/[^0-9A-F]/g, '').match(/.{1,8}/g)?.join(' ') ?? '';
+}
+
+/** A hub that answered the network's question (UDP) as a row shows it: {name, address, setup, port}. */
+export function foundHub(found) {
+    const port = Number.isInteger(found?.port) && found.port > 0 && found.port <= 65535 ? found.port : HUB_PORT;
+    return {
+        host: String(found?.host ?? ''),
+        port,
+        name: String(found?.name || 'Ondaero Hub'),
+        address: addressOf(found?.host, port),
+        fingerprint: String(found?.fingerprint ?? ''),
+        setup: found?.setup === true,
+    };
+}
+
+/** What /v1/info says the app may offer: setup (a new hub), sign-in by e-mail; an older hub says neither. */
+export function hubInfo(json) {
+    return {
+        name: String(json?.name || json?.server?.name || 'Ondaero Hub'),
+        setup: json?.setup === true,
+        emailSignin: json?.email_signin === true,
+    };
+}
+
+/**
+ * Whether Settings opens on Welcome by itself: the first time, with no hub, no choice made before (Use on this
+ * device only, a join) and no tasks kept on this computer already (someone who has used it without a hub chose).
+ */
+export function welcomeNeeded({done = false, shownBefore = false, hub = null, localTasks = 0} = {}) {
+    return !done && !shownBefore && !hub && localTasks === 0;
+}
+
+export const NAME_MAX = 40;
+
+/** A plausible e-mail: something@something.tld, no spaces. */
+export function emailValid(email) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email ?? '').trim()) && String(email).trim().length <= 254;
+}
+
+/**
+ * A person's name and e-mail as the hub takes them ({name, email}: the name trimmed, the e-mail lowercased, "" when
+ * left empty), or {error}: 'name' (empty or longer than 40) or 'email' (not an address).
+ */
+export function personFields(name, email) {
+    const trimmed = String(name ?? '').trim();
+    if (!trimmed || [...trimmed].length > NAME_MAX)
+        return {error: 'name'};
+    const mail = String(email ?? '').trim().toLowerCase();
+    if (mail && !emailValid(mail))
+        return {error: 'email'};
+    return {name: trimmed, email: mail};
+}
+
+/** Whether this hub changes profiles (the `profile` op): it says the person's e-mail in welcome.me, even null. */
+export function profileSupported(me) {
+    return Boolean(me && typeof me === 'object' && Object.prototype.hasOwnProperty.call(me, 'email'));
+}
+
+/** The `profile` message for what changed between `me` and the fields typed; null when nothing did. */
+export function profileMessage(me, fields, requestId) {
+    const message = {t: 'profile', request_id: requestId};
+    if (fields.name !== (me?.name ?? ''))
+        message.name = fields.name;
+    if (fields.email !== (me?.email ?? ''))
+        message.email = fields.email;
+    return 'name' in message || 'email' in message ? message : null;
+}
+
+/**
+ * The answer to a device asking to join: `whose` is 'mine' (the answering owner's person), a person's id, or
+ * {newPerson: name}. Throws 'name' for someone new with no name.
+ */
+export function approvalBody(allow, whose = 'mine') {
+    if (!allow)
+        return {allow: false};
+    if (whose && typeof whose === 'object') {
+        const name = String(whose.newPerson ?? '').trim();
+        if (!name || [...name].length > NAME_MAX)
+            throw new Error('name');
+        return {allow: true, new_person: name};
+    }
+    return whose && whose !== 'mine' ? {allow: true, person_id: String(whose)} : {allow: true};
+}
+
+/** The people a device can be given to: everyone the hub lists but the answering owner (who is "Mine"). */
+export function otherPeople(people, mePersonId = '') {
+    return (Array.isArray(people) ? people : [])
+        .filter(person => person && person.id && person.id !== mePersonId)
+        .map(person => ({id: String(person.id), name: String(person.name || 'Person')}));
+}
+
+/** A join request kept for Settings' approval page while it waits: the ones still waiting at `now`. */
+export function pendingJoins(kept, now = Date.now()) {
+    const out = {};
+    for (const [id, request] of Object.entries(kept && typeof kept === 'object' ? kept : {})) {
+        if (request && Number(request.until_ms) > now)
+            out[id] = request;
+    }
+    return out;
+}
+
+/** A join_request as Settings' approval page keeps it: what it shows, and until when. */
+export function keptJoin(request, now = Date.now()) {
+    return {
+        join_id: String(request.join_id),
+        name: String(request.name || 'A device'),
+        kind: String(request.kind ?? ''),
+        platform: String(request.platform ?? ''),
+        check: String(request.check ?? ''),
+        people: otherPeople(request.people),
+        until_ms: now + (Number(request.expires_in) > 0 ? Number(request.expires_in) : 300) * 1000,
+    };
+}
+
+/** What an answer to POST /v1/setup means: 'done', 'older' (no setup there: join with the code), or a problem key. */
+export function setupOutcome(status, json) {
+    if (status === 200 && json?.token)
+        return 'done';
+    if (status === 404 || status === 405)
+        return 'older';
+    if (status === 403)
+        return 'wrongCode';
+    if (status === 409 || status === 410)
+        return 'alreadySetUp';
+    if (status === 400 || status === 422)
+        return 'invalid';
+    if (status === 429)
+        return 'tooManyTries';
+    return 'notReached';
+}
+
+/** The sign-in choices this hub offers (C4): by e-mail only when it says so. */
+export function signInChoices(info) {
+    return ['device', ...info?.emailSignin ? ['email'] : [], 'invited'];
+}
+
+/** The workspaces a person invite may add to: those this person owns, by name. */
+export function invitableSpaces(spaces) {
+    return (Array.isArray(spaces) ? spaces : []).filter(space => space?.id && space.role === 'owner')
+        .map(space => ({id: String(space.id), name: String(space.name || 'Workspace')}));
+}
+
+/** The `person_invite_create` op for what was typed: {name, email?, space_id?}; throws 'name' / 'email'. */
+export function personInvite(name, email, spaceId = null, requestId = '') {
+    const fields = personFields(name, email);
+    if (fields.error)
+        throw new Error(fields.error);
+    return {t: 'team', op: 'person_invite_create', request_id: requestId, name: fields.name,
+        ...fields.email ? {email: fields.email} : {}, ...spaceId ? {space_id: spaceId} : {}};
+}

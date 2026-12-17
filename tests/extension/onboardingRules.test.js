@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+
+import * as R from '../../gnome-extension/src/onboardingRules.js';
+
+const FP = 'ab'.repeat(32);
+
+test('codes are read as typed, shown with dashes, and told apart by length', () => {
+    assert.equal(R.normal(' abcd-efgh jklm '), 'ABCDEFGHJKLM');
+    assert.equal(R.shown('abcdefghjklm'), 'ABCD-EFGH-JKLM');
+    assert.equal(R.codeKind('ABCD-EFGH-JKLM'), 'device');
+    assert.equal(R.codeKind('abcd-efgh'), 'email');
+    assert.equal(R.codeKind('ABC'), '');
+    assert.equal(R.formatCheck('123456'), '123 456');
+    assert.equal(R.formatCheck(''), '');
+});
+
+test('an ondaero://join link gives its code, hub, hosts and port; anything else is not a link', () => {
+    const link = `ondaero://join?v=2&c=ABCDEFGHJKLM&fp=${FP}&a=hub.example,fd00%3A%3A1&p=4443&n=Home%20hub`;
+    assert.deepEqual(R.parseJoinLink(link), {code: 'ABCDEFGHJKLM', fingerprint: FP,
+        hosts: ['hub.example', 'fd00::1'], port: 4443, name: 'Home hub'});
+    assert.equal(R.parseJoinLink(`ondaero://join?c=ABCDEFGHJKLM&fp=${FP}&a=hub.example`).port, 47801);
+    assert.equal(R.parseJoinLink('ABCD-EFGH-JKLM'), null);
+    assert.equal(R.parseJoinLink(`ondaero://join?c=ABC&fp=${FP}&a=h`), null);
+    assert.equal(R.parseJoinLink('ondaero://join?c=ABCDEFGHJKLM&fp=zz&a=h'), null);
+    assert.equal(R.parseJoinLink(`ondaero://join?c=ABCDEFGHJKLM&fp=${FP}`), null);
+    assert.equal(R.parseJoinLink(`ondaero://join?c=ABCDEFGHJKLM&fp=${FP}&a=h&p=99999`), null);
+});
+
+test('addresses leave out the usual port; fingerprints show in groups', () => {
+    assert.equal(R.addressOf('hub.example'), 'hub.example');
+    assert.equal(R.addressOf('hub.example', 4443), 'hub.example:4443');
+    assert.equal(R.addressOf('fd00::1', 4443), '[fd00::1]:4443');
+    assert.equal(R.fingerprintShown('ab'.repeat(8)), 'ABABABAB ABABABAB');
+});
+
+test('a hub found on the network shows its name, address and whether it needs setup', () => {
+    assert.deepEqual(R.foundHub({host: 'hub.example', port: 47801, name: 'Home', fingerprint: FP, setup: true}),
+        {host: 'hub.example', port: 47801, name: 'Home', address: 'hub.example', fingerprint: FP, setup: true});
+    const older = R.foundHub({host: 'hub.example', port: 'x'});
+    assert.equal(older.port, 47801);
+    assert.equal(older.setup, false);
+    assert.equal(older.name, 'Ondaero Hub');
+});
+
+test('an older hub offers neither setup nor e-mail sign-in', () => {
+    assert.deepEqual(R.hubInfo({name: 'Home', fingerprint: FP}), {name: 'Home', setup: false, emailSignin: false});
+    assert.deepEqual(R.hubInfo({name: 'Home', setup: true, email_signin: true}),
+        {name: 'Home', setup: true, emailSignin: true});
+    assert.deepEqual(R.signInChoices({emailSignin: false}), ['device', 'invited']);
+    assert.deepEqual(R.signInChoices({emailSignin: true}), ['device', 'email', 'invited']);
+});
+
+test('Welcome opens by itself only the first time, with no hub, no choice and no local tasks', () => {
+    assert.equal(R.welcomeNeeded({}), true);
+    assert.equal(R.welcomeNeeded({done: true}), false);
+    assert.equal(R.welcomeNeeded({shownBefore: true}), false);
+    assert.equal(R.welcomeNeeded({hub: {hosts: ['h']}}), false);
+    assert.equal(R.welcomeNeeded({localTasks: 2}), false);
+});
+
+test('names and e-mails are checked as the hub checks them', () => {
+    assert.deepEqual(R.personFields('  Anna ', ' Anna@Example.COM '), {name: 'Anna', email: 'anna@example.com'});
+    assert.deepEqual(R.personFields('Anna', ''), {name: 'Anna', email: ''});
+    assert.deepEqual(R.personFields('  ', ''), {error: 'name'});
+    assert.deepEqual(R.personFields('x'.repeat(41), ''), {error: 'name'});
+    assert.deepEqual(R.personFields('Anna', 'not-an-address'), {error: 'email'});
+});
+
+test('a profile change sends only what changed; an older hub is told by no e-mail in welcome.me', () => {
+    const me = {person_id: 'p', name: 'Anna', email: null};
+    assert.equal(R.profileSupported(me), true);
+    assert.equal(R.profileSupported({person_id: 'p', name: 'Anna'}), false);
+    assert.equal(R.profileSupported(null), false);
+    assert.deepEqual(R.profileMessage(me, {name: 'Anna K', email: ''}, 'r1'), {t: 'profile', request_id: 'r1',
+        name: 'Anna K'});
+    assert.deepEqual(R.profileMessage({...me, email: 'a@b.co'}, {name: 'Anna', email: ''}, 'r2'),
+        {t: 'profile', request_id: 'r2', email: ''});
+    assert.equal(R.profileMessage(me, {name: 'Anna', email: ''}, 'r3'), null);
+});
+
+test('an approval says whose device it is: mine, someone on the hub, or someone new', () => {
+    assert.deepEqual(R.approvalBody(false, 'p2'), {allow: false});
+    assert.deepEqual(R.approvalBody(true), {allow: true});
+    assert.deepEqual(R.approvalBody(true, 'p2'), {allow: true, person_id: 'p2'});
+    assert.deepEqual(R.approvalBody(true, {newPerson: ' Ben '}), {allow: true, new_person: 'Ben'});
+    assert.throws(() => R.approvalBody(true, {newPerson: ' '}), /name/);
+    assert.deepEqual(R.otherPeople([{id: 'me', name: 'Anna'}, {id: 'p2', name: 'Ben'}, {name: 'x'}], 'me'),
+        [{id: 'p2', name: 'Ben'}]);
+});
+
+test('join requests wait for the approval page until they expire', () => {
+    const kept = R.keptJoin({join_id: 'j1', name: 'Laptop', check: '123456', expires_in: 300,
+        people: [{id: 'p', name: 'Anna'}]}, 1000);
+    assert.equal(kept.until_ms, 301000);
+    assert.deepEqual(kept.people, [{id: 'p', name: 'Anna'}]);
+    assert.deepEqual(Object.keys(R.pendingJoins({j1: kept}, 2000)), ['j1']);
+    assert.deepEqual(R.pendingJoins({j1: kept}, 400000), {});
+    assert.deepEqual(R.pendingJoins(null), {});
+});
+
+test('setup falls back to joining on an older hub, and says what went wrong otherwise', () => {
+    assert.equal(R.setupOutcome(200, {token: 't'}), 'done');
+    assert.equal(R.setupOutcome(404, null), 'older');
+    assert.equal(R.setupOutcome(405, null), 'older');
+    assert.equal(R.setupOutcome(403, null), 'wrongCode');
+    assert.equal(R.setupOutcome(409, null), 'alreadySetUp');
+    assert.equal(R.setupOutcome(422, null), 'invalid');
+    assert.equal(R.setupOutcome(429, null), 'tooManyTries');
+    assert.equal(R.setupOutcome(0, null), 'notReached');
+});
+
+test('a person invite names the person, and a workspace this person owns', () => {
+    assert.deepEqual(R.invitableSpaces([{id: 's1', name: 'Home', role: 'owner'}, {id: 's2', name: 'Work',
+        role: 'editor'}]), [{id: 's1', name: 'Home'}]);
+    assert.deepEqual(R.personInvite(' Ben ', '', null, 'r'), {t: 'team', op: 'person_invite_create', request_id: 'r',
+        name: 'Ben'});
+    assert.deepEqual(R.personInvite('Ben', 'Ben@x.org', 's1', 'r'), {t: 'team', op: 'person_invite_create',
+        request_id: 'r', name: 'Ben', email: 'ben@x.org', space_id: 's1'});
+    assert.throws(() => R.personInvite('', ''), /name/);
+    assert.throws(() => R.personInvite('Ben', 'nope'), /email/);
+});
