@@ -6,6 +6,7 @@
 // and taking one off. Shared by the island (sync.js) and Settings (prefs.js): nothing of GNOME Shell's.
 
 import Gio from 'gi://Gio';
+import {parseHubEndpoint} from './hubEndpoint.js';
 import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
 
@@ -127,7 +128,7 @@ export function pinned(message, expected, seen = {}) {
 }
 
 /** One request to the hub at `host`: {status, json} (json null if the body is not JSON). */
-export function request(soup, host, port, expected, method, path, {auth = '', body = null, seen = {}} = {}) {
+export function request(soup, host, port, expected, method, path, {auth = '', body = null, seen = {}, cancellable = null} = {}) {
     const message = pin(Soup.Message.new(method, `https://${urlHost(host)}:${port}${path}`), expected, seen);
     if (auth)
         message.get_request_headers().append('Authorization', `Bearer ${auth}`);
@@ -136,7 +137,7 @@ export function request(soup, host, port, expected, method, path, {auth = '', bo
             new GLib.Bytes(new TextEncoder().encode(JSON.stringify(body))));
     }
     return new Promise(resolve => {
-        soup.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (_soup, result) => {
+        soup.send_and_read_async(message, GLib.PRIORITY_DEFAULT, cancellable, (_soup, result) => {
             let bytes;
             try {
                 bytes = soup.send_and_read_finish(result);
@@ -237,6 +238,7 @@ export function discover(waitMs = 2000) {
 /** What went wrong joining, in words for Settings. */
 export const PROBLEMS = {
     notFound: 'No Ondaero Hub answered on this network',
+    invalidAddress: 'Use a host or an HTTPS URL without a path, username, or query',
     notReached: 'The hub did not answer at that address',
     wrongCode: 'That code is wrong or has expired',
     tooManyTries: 'Too many wrong codes: wait a few minutes',
@@ -249,19 +251,25 @@ export const PROBLEMS = {
  * the number to compare with the device that answers. Kept in hub.json and sync-token.txt once let in. Resolves to
  * the hub, or throws an Error whose message is one of PROBLEMS' keys.
  */
-export async function join(code, address, onCheck, name = GLib.get_host_name()) {
-    let hosts;
+export async function join(code, address, onCheck, name = GLib.get_host_name(), cancellable = null) {
+    let endpoints;
     if (address?.trim()) {
-        hosts = [hostOf(address)];
+        const endpoint = parseHubEndpoint(address, TLS_PORT);
+        if (!endpoint)
+            throw new Error('invalidAddress');
+        endpoints = [endpoint];
     } else {
-        hosts = (await discover()).map(found => found.host);
-        if (hosts.length === 0)
+        endpoints = (await discover()).map(found => ({host: found.host,
+            port: Number.isInteger(found.port) && found.port > 0 && found.port <= 65535 ? found.port : TLS_PORT}));
+        if (endpoints.length === 0)
             throw new Error('notFound');
     }
     let last = 'notReached';
-    for (const host of hosts) {
+    for (const {host, port} of endpoints) {
+        if (cancellable?.is_cancelled())
+            throw new Error('cancelled');
         try {
-            return await joinAt(code, host, TLS_PORT, onCheck, name);
+            return await joinAt(code, host, port, onCheck, name, cancellable);
         } catch (e) {
             if (e.message !== 'notReached')
                 last = e.message;
@@ -270,15 +278,15 @@ export async function join(code, address, onCheck, name = GLib.get_host_name()) 
     throw new Error(last);
 }
 
-async function joinAt(code, host, port, onCheck, name) {
+async function joinAt(code, host, port, onCheck, name, cancellable) {
     const soup = session(40);
     // The certificate seen first: the proof binds the code to it, so a hub in between learns nothing usable.
     const seen = {};
-    const info = await request(soup, host, port, '', 'GET', '/v1/info', {seen});
+    const info = await request(soup, host, port, '', 'GET', '/v1/info', {seen, cancellable});
     const fingerprint = seen.fingerprint;
     if (info.status !== 200 || !fingerprint || info.json?.fingerprint !== fingerprint)
         throw new Error('notReached');
-    const asked = await request(soup, host, port, fingerprint, 'POST', '/v1/join', {body: {
+    const asked = await request(soup, host, port, fingerprint, 'POST', '/v1/join', {cancellable, body: {
         proof: proof(code, fingerprint), name, kind: 'gnome', platform: platform(), app_version: appVersion(),
     }});
     if (asked.status === 403)
@@ -290,11 +298,13 @@ async function joinAt(code, host, port, onCheck, name) {
     if (asked.json.status !== 'approved')
         onCheck?.(asked.json.check ?? '');
     const until = Date.now() + (asked.json.expires_in ?? 300) * 1000;
-    while (Date.now() < until) {
-        const answer = await request(soup, host, port, fingerprint, 'GET', `/v1/joins/${asked.json.join}?wait=25`);
+    while (Date.now() < until && !cancellable?.is_cancelled()) {
+        const answer = await request(soup, host, port, fingerprint, 'GET', `/v1/joins/${asked.json.join}?wait=25`, {cancellable});
+        if (cancellable?.is_cancelled())
+            throw new Error('cancelled');
         if (answer.status === 200 && answer.json?.status === 'approved' && answer.json.token) {
             const hub = {hosts: [host], port, fingerprint, name: answer.json.server?.name ?? 'Ondaero Hub',
-                role: answer.json.device?.role ?? 'member'};
+                role: answer.json.device?.role ?? 'member', taskCache: GLib.uuid_string_random()};
             writeConfig('sync-token.txt', answer.json.token);
             saveHub(hub);
             return hub;

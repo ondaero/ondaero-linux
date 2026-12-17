@@ -218,15 +218,15 @@ export function tasksPage(window) {
             settingViews = false;
         }
         away.visible = link.status !== 'online';
-        away.title = link.status === 'none' ? 'This computer has not joined a hub'
+        away.title = link.local ? 'Tasks on this computer' : link.status === 'none' ? 'This computer has not joined a hub'
             : link.status === 'removed' ? 'The hub no longer knows this computer' : 'The hub is not reached';
-        away.subtitle = link.status === 'none' ? 'Join it in Devices; your tasks come from there'
+        away.subtitle = link.local ? 'Local tasks stay here, even when you join a hub' : link.status === 'none' ? 'Join it in Devices; your tasks come from there'
             : link.status === 'removed' ? 'Join it again in Devices' : 'Changes are kept here and sent once it is';
         const list = currentList();
         add.visible = link.status !== 'none' && (!list || canChangeList(state, list));
-        newList.sensitive = link.online;
+        newList.sensitive = link.online || link.local;
         renameList.visible = Boolean(list) && canChangeList(state, list);
-        renameList.sensitive = link.online;
+        renameList.sensitive = link.online || link.local;
 
         clear();
         if (link.status === 'none' && Object.keys(state.tasks).length === 0)

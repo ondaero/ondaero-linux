@@ -106,36 +106,105 @@ export default class IslePreferences extends ExtensionPreferences {
         };
 
         const joinPage = () => {
-            const group = add(new Adw.PreferencesGroup({title: 'Join your devices',
-                description: 'Type the code a device already with your hub shows (on it: Devices, then Add a device)'}));
+            const choices = add(new Adw.PreferencesGroup({title: 'Get started with Ondaero'}));
+            const local = new Adw.ActionRow({title: 'Use this computer only',
+                subtitle: 'No account required. Local tasks are not uploaded when you join a hub.'});
+            const localButton = new Gtk.Button({label: 'Open tasks', valign: Gtk.Align.CENTER});
+            localButton.connect('clicked', () => { window.visible_page_name = 'tasks'; });
+            local.add_suffix(localButton);
+            choices.add(local);
+
+            const self = new Adw.ActionRow({title: 'Connect your own Ondaero Hub',
+                subtitle: 'Enter a direct HTTPS address and an invite code.'});
+            const selfButton = new Gtk.Button({label: 'Connect your hub', valign: Gtk.Align.CENTER,
+                css_classes: ['suggested-action']});
+            self.add_suffix(selfButton);
+            choices.add(self);
+
+            const nearby = new Adw.ActionRow({title: 'Find a hub nearby',
+                subtitle: 'Find a hub on this network with an invite code.'});
+            const nearbyButton = new Gtk.Button({label: 'Find hub', valign: Gtk.Align.CENTER});
+            nearby.add_suffix(nearbyButton);
+            choices.add(nearby);
+            const google = new Adw.ActionRow({title: 'Sign in with Google',
+                subtitle: 'Google sign-in is not configured yet.'});
+            const googleButton = new Gtk.Button({label: 'Unavailable', valign: Gtk.Align.CENTER, sensitive: false});
+            google.add_suffix(googleButton);
+            choices.add(google);
+
+            const group = add(new Adw.PreferencesGroup({title: 'Connect your own Ondaero Hub', visible: false}));
+            const address = new Adw.EntryRow({title: 'HTTPS URL or host:port'});
             const code = new Adw.EntryRow({title: 'Invite code'});
-            const address = new Adw.EntryRow({title: 'Hub address (only if it is not found by itself)'});
-            const status = new Adw.ActionRow({title: 'Join', subtitle: 'Looks for the hub on this network'});
-            const button = new Gtk.Button({label: 'Join', valign: Gtk.Align.CENTER, css_classes: ['suggested-action']});
+            const status = new Adw.ActionRow({title: 'Connection'});
+            const button = new Gtk.Button({label: 'Connect', valign: Gtk.Align.CENTER, css_classes: ['suggested-action']});
+            const back = new Gtk.Button({label: 'Back', valign: Gtk.Align.CENTER});
+            status.add_suffix(back);
             status.add_suffix(button);
+            group.add(address);
             group.add(code);
             group.add(status);
-            group.add(address);
+            let selfHosted = true;
+            let request = null;
+            const open = own => {
+                selfHosted = own;
+                choices.visible = false;
+                group.visible = true;
+                group.title = own ? 'Connect your own Ondaero Hub' : 'Find a hub nearby';
+                address.visible = own;
+                status.subtitle = own ? 'Enter the direct HTTPS origin, without a path.'
+                    : 'Enter the code from an existing device.';
+            };
+            selfButton.connect('clicked', () => open(true));
+            nearbyButton.connect('clicked', () => open(false));
+            back.connect('clicked', () => {
+                request?.cancel();
+                request = null;
+                button.sensitive = true;
+                button.label = 'Connect';
+                group.visible = false;
+                choices.visible = true;
+            });
             const go = async () => {
+                if (request)
+                    return;
+                if (selfHosted && !address.text.trim()) {
+                    status.subtitle = 'Enter the address of your hub first';
+                    return;
+                }
                 if (HubLink.normal(code.text).length !== 12) {
                     status.subtitle = 'Type the 12-letter code first';
                     return;
                 }
+                const current = new Gio.Cancellable();
+                request = current;
                 button.sensitive = false;
-                status.subtitle = 'Looking for the hub\u2026';
+                status.subtitle = 'Looking for the hub…';
                 try {
-                    await HubLink.join(code.text, address.text, check => {
-                        status.subtitle = `Waiting for a yes \u2022 the other device must show ${check.slice(0, 3)} ${check.slice(3)}`;
-                    }, readDeviceName());
+                    await HubLink.join(code.text, selfHosted ? address.text : '', check => {
+                        status.subtitle = `Waiting for a yes • the other device must show ${check.slice(0, 3)} ${check.slice(3)}`;
+                    }, readDeviceName(), current);
+                    if (request !== current)
+                        return;
+                    code.text = '';
                     toast('Joined: this computer syncs with your devices now');
                     fill();
                 } catch (e) {
+                    if (request !== current)
+                        return;
                     status.subtitle = HubLink.PROBLEMS[e.message] ?? HubLink.PROBLEMS.notReached;
                     button.sensitive = true;
+                    button.label = 'Retry';
+                } finally {
+                    if (request === current)
+                        request = null;
                 }
             };
             button.connect('clicked', go);
             code.connect('entry-activated', go);
+            window.connect('close-request', () => {
+                request?.cancel();
+                return false;
+            });
         };
 
         const hubPage = async hub => {

@@ -14,6 +14,7 @@ import * as HubLink from './hubLink.js';
 import * as Rules from './taskRules.js';
 
 const CACHE = 'tasks-cache.json';
+const LOCAL_CACHE = 'tasks-local.json';
 const RETRY_SECONDS = 5;
 
 /** A UUID, as the hub's ids are. */
@@ -25,11 +26,10 @@ export class TasksLink {
     /** `onChange(what)`: told after anything changes ('state', 'status', 'comments:<task>'). */
     constructor(onChange) {
         this._onChange = onChange;
-        let json = null;
-        try {
-            json = JSON.parse(HubLink.readConfig(CACHE) || 'null');
-        } catch {}
-        this.state = Rules.stateOf(json);
+        const hub = HubLink.loadHub();
+        this._local = !hub;
+        this._cache = this._cacheName(hub);
+        this.state = this._loadState();
         this.state.online = false;
         this.state.personalPlan = null;
         this._planGet = null;
@@ -51,6 +51,24 @@ export class TasksLink {
             this._connect();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _cacheName(hub) {
+        if (!hub)
+            return LOCAL_CACHE;
+        return /^[a-f0-9-]{36}$/i.test(hub.taskCache ?? '') ? `tasks-${hub.taskCache}.json` : CACHE;
+    }
+
+    _loadState() {
+        let json = null;
+        try {
+            json = JSON.parse(HubLink.readConfig(this._cache) || 'null');
+        } catch {}
+        return this._local ? Rules.localState(json) : Rules.stateOf(json);
+    }
+
+    get local() {
+        return this._local;
     }
 
     destroy() {
@@ -79,7 +97,11 @@ export class TasksLink {
     /** A task changed or made here (every field it has; the hub merges). */
     put(task) {
         console.log(`Ondaero tasks: put ${String(task.id).slice(0, 8)} (${this.status})`);
-        this._send(Rules.changeHere(this.state, task, this.now()));
+        const change = Rules.changeHere(this.state, task, this.now());
+        if (this.local)
+            delete this.state.unsent[task.id];
+        else
+            this._send(change);
         this._changed('state');
     }
 
@@ -101,17 +123,22 @@ export class TasksLink {
     }
 
     delete(id) {
-        this._send(Rules.deleteHere(this.state, id, this.now()));
+        const change = Rules.deleteHere(this.state, id, this.now());
+        if (this.local)
+            delete this.state.unsent[id];
+        else
+            this._send(change);
         this._changed('state');
     }
 
     /** A list made (no id) or renamed; online only, the hub's word comes back as a list put. */
     putList({id = newId(), name, spaceId = null}) {
-        if (!this.online)
+        if (!this.online && !this.local)
             return false;
         const old = this.state.lists.find(l => l.id === id);
         const list = {id, name, updated_ms: this.now(), ...(spaceId && !old ? {space_id: spaceId} : {})};
-        this._send({t: 'list', op: 'put', list});
+        if (!this.local)
+            this._send({t: 'list', op: 'put', list});
         Rules.heardList(this.state, {position: old?.position ?? 1e9, default: false,
             space_id: old?.space_id ?? spaceId ?? this.state.lists.find(l => l.default)?.space_id, ...old, ...list});
         this._changed('state');
@@ -268,6 +295,20 @@ export class TasksLink {
 
     _connect() {
         const hub = HubLink.loadHub();
+        const local = !hub;
+        const cache = this._cacheName(hub);
+        if (cache !== this._cache) {
+            this._saveNow();
+            this._local = local;
+            this._cache = cache;
+            this.state = this._loadState();
+            this.state.personalPlan = null;
+        }
+        if (local) {
+            this._setStatus('local');
+            this._later();
+            return;
+        }
         const token = HubLink.token();
         if (!hub?.fingerprint || !token) {
             // Joined through Settings → Devices; until then (or while the island moves over) nothing to reach.
@@ -435,6 +476,6 @@ export class TasksLink {
 
     _saveNow() {
         const {comments: _thread, online: _o, personalPlan: _plan, ...kept} = this.state;
-        HubLink.writeConfig(CACHE, JSON.stringify(kept));
+        HubLink.writeConfig(this._cache, JSON.stringify(kept));
     }
 }

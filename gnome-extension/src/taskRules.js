@@ -16,6 +16,18 @@ export function emptyState() {
         offset: 0, at: 0};
 }
 
+/** Local-only planner data, never pending for a later Hub sign-in. */
+export function localState(json) {
+    const state = stateOf(json);
+    state.unsent = {};
+    state.me = {person_id: 'local'};
+    state.spaces = [{id: 'local', role: 'owner', name: 'Local'}];
+    state.members = [{space_id: 'local', person_id: 'local'}];
+    if (!state.lists.some(list => list.id === 'local-inbox'))
+        state.lists.unshift({id: 'local-inbox', space_id: 'local', default: true, name: 'Inbox', position: 0});
+    return state;
+}
+
 /** A state read back (a file, perhaps an older one): every part there. */
 export function stateOf(json) {
     const state = {...emptyState(), ...(json && typeof json === 'object' ? json : {})};
