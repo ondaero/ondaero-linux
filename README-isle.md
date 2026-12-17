@@ -235,9 +235,9 @@ what is urgent (a call, unseen notifications), else on Home. Click a Home card t
 island grows as wide as they need, in one row, wrapping into balanced rows only on a display too narrow for them; in the top bar it keeps 8 px clear
 of the bar's own items where it fits beside them, and opens over them where another extension makes a side of the bar too wide.
 Settings → Pages → Home picks which cards show (Notifications, Timer, Reminders and Calendar at first; a card needs its tab
-on). Settings → Island → Icon-only tabs (off by default) leaves the tabs' names out for a clean, simple island with
+on). Settings → General (Island on Windows) → Icon-only tabs (off by default) leaves the tabs' names out for a clean, simple island with
 many pages on. Shelf has no Home card, Music only
-appears with a track, and Calendar shows the month. Settings → Island → Capture button (off by default) adds a button to the header that
+appears with a track, and Calendar shows the month. Settings → General → Capture button (off by default) adds a button to the header that
 opens the system screenshot tool. A copied screenshot appears in Shelf when clipboard history is enabled. On GNOME, paste it into the
 assistant with Ctrl+V to attach it; nothing is sent until you submit the request. With two
 music players running, the music page shows the other one's icon to switch

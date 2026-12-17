@@ -6,18 +6,12 @@
 
 import GLib from 'gi://GLib';
 
+import {speaksRussian} from './languageRules.js';
 import {tr} from './ruRules.js';
 
 /** Whether Ondaero speaks Russian: as Settings' Language (`choice`) says, else as ISLE_LANG or the session does. */
 export function wanted(choice = 'system') {
-    if (choice === 'english')
-        return false;
-    if (choice === 'russian')
-        return true;
-    const forced = GLib.getenv('ISLE_LANG');
-    if (forced)
-        return forced.toLowerCase() === 'ru';
-    return GLib.get_language_names().some(name => /^ru(_|$|\.)/i.test(name));
+    return speaksRussian(choice, GLib.getenv('ISLE_LANG') ?? '', GLib.get_language_names());
 }
 
 const undo = [];

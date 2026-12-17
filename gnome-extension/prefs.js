@@ -15,12 +15,14 @@ import {DesktopAppInfo} from './src/appInfo.js';
 import * as HubLink from './src/hubLink.js';
 import {Bot, COLORS, NATURAL, SHAPES, paletteFor} from './src/bot.js';
 import {paintRim} from './src/glow.js';
-import {patchClass, patched, wanted} from './src/ruPatch.js';
+import {LANGUAGES, languageChoice} from './src/languageRules.js';
+import {patchClass, patched, undoAll, wanted} from './src/ruPatch.js';
 import {CARD_PAGES} from './src/homeRules.js';
 import {PROVIDER_ORDER, moveAmong, movePage, pageOrder, storedOrder} from './src/pageOrder.js';
 import {listenForSuperV} from './src/shortcutRecorder.js';
 import * as WorldClocks from './src/worldClocks.js';
 import {tasksPage} from './src/tasksPage.js';
+import {closeAll, onClose} from './src/windowScope.js';
 
 const DAEMON = 'io.github.zickrian.isle.Daemon';
 const DAEMON_PATH = '/io/github/zickrian/isle/Daemon';
@@ -29,38 +31,80 @@ const CLIPBOARD_INTERFACE = 'io.github.zickrian.isle.Clipboard1';
 const AGENTS_INTERFACE = 'io.github.zickrian.isle.Agents1';
 const ASSISTANT_INTERFACE = 'io.github.zickrian.isle.Assistant1';
 
+/** GTK's and libadwaita's text, translated as it is set (ruPatch.js), while the window speaks Russian. */
+function patchForSettings() {
+    patchClass(Gtk.Label, ['label']);
+    patchClass(Gtk.Button, ['label']);
+    patchClass(Gtk.CheckButton, ['label']);
+    patchClass(Gtk.Entry, ['placeholder_text']);
+    patchClass(Adw.PreferencesRow, ['title']);
+    patchClass(Adw.ActionRow, ['subtitle']);
+    patchClass(Adw.ExpanderRow, ['subtitle']);
+    patchClass(Adw.PreferencesGroup, ['title', 'description']);
+    patchClass(Adw.PreferencesPage, ['title', 'description']);
+    patchClass(Adw.StatusPage, ['title', 'description']);
+    patchClass(Adw.MessageDialog, ['heading', 'body']);
+    patchClass(Adw.AlertDialog, ['heading', 'body']);
+    patchClass(Adw.Toast, ['title']);
+    patchClass(Adw.ButtonContent, ['label']);
+}
+
 // Runs in a process of its own when Settings opens, never inside GNOME Shell.
 export default class IslePreferences extends ExtensionPreferences {
-    // Tasks, then Island, Pages, Alerts, Assistant, AI Usage, Devices and About, in that order.
+    // Tasks, then General, Pages, Alerts, Assistant, AI Usage, Devices and About, in that order.
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
-        // Ondaero's settings in Russian as Language says (ruPatch.js); the window's own process, so once.
-        if (!patched() && wanted(settings.get_string('language'))) {
-            patchClass(Gtk.Label, ['label']);
-            patchClass(Gtk.Button, ['label']);
-            patchClass(Gtk.CheckButton, ['label']);
-            patchClass(Gtk.Entry, ['placeholder_text']);
-            patchClass(Adw.PreferencesRow, ['title']);
-            patchClass(Adw.ActionRow, ['subtitle']);
-            patchClass(Adw.ExpanderRow, ['subtitle']);
-            patchClass(Adw.PreferencesGroup, ['title', 'description']);
-            patchClass(Adw.PreferencesPage, ['title', 'description']);
-            patchClass(Adw.StatusPage, ['title', 'description']);
-            patchClass(Adw.MessageDialog, ['heading', 'body']);
-            patchClass(Adw.AlertDialog, ['heading', 'body']);
-            patchClass(Adw.Toast, ['title']);
-            patchClass(Adw.ButtonContent, ['label']);
-        }
         window.set_default_size(600, 760);
-        // Tasks first: one window for the hub's tasks and Ondaero's settings.
-        window.add(tasksPage(window));
-        window.add(this._islandPage(settings, window));
-        window.add(this._pagesPage(settings, window));
-        window.add(this._alertsPage(settings));
-        window.add(this._voicePage(settings, window));
-        window.add(this._usagePage(settings, window));
-        window.add(this._devicesPage(window));
-        window.add(this._aboutPage(settings, window));
+        // The pages, built in the language Settings → General → Language says, and built again at once in another
+        // (what they left behind taken down first: windowScope.js).
+        let pages = [];
+        const build = () => {
+            // Ondaero's settings in Russian as Language says (ruPatch.js): the window's own process.
+            const russian = wanted(languageChoice(settings.get_string('language')));
+            if (patched() && !russian)
+                undoAll();
+            if (!patched() && russian)
+                patchForSettings();
+            // Tasks first: one window for the hub's tasks and Ondaero's settings.
+            pages = [
+                tasksPage(window),
+                this._islandPage(settings, window),
+                this._pagesPage(settings, window),
+                this._alertsPage(settings),
+                this._voicePage(settings, window),
+                this._usagePage(settings, window),
+                this._devicesPage(window),
+                this._aboutPage(settings, window),
+            ];
+            for (const page of pages)
+                window.add(page);
+        };
+        build();
+        let relanguage = 0;
+        const languageChanged = settings.connect('changed::language', () => {
+            // After the row that changed it has had its say: that row goes with its page.
+            relanguage ||= GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                relanguage = 0;
+                const shown = window.visible_page_name;
+                // A task's page over the list: closed first, its changes kept (tasksPage.js).
+                window.pop_subpage();
+                closeAll(window);
+                for (const page of pages)
+                    window.remove(page);
+                build();
+                if (shown)
+                    window.visible_page_name = shown;
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+        window.connect('close-request', () => {
+            settings.disconnect(languageChanged);
+            if (relanguage)
+                GLib.Source.remove(relanguage);
+            relanguage = 0;
+            closeAll(window);
+            return false;
+        });
         // A page asked for by the island (its Update button: About), once, also while open.
         const showAsked = () => {
             const asked = settings.get_string('prefs-page');
@@ -108,9 +152,8 @@ export default class IslePreferences extends ExtensionPreferences {
         // A join on the way (its Gio.Cancellable): one at a time, given up when the window closes or the page is
         // drawn again.
         let joining = null;
-        window.connect('close-request', () => {
+        onClose(window, () => {
             joining?.cancel();
-            return false;
         });
 
         const joinPage = () => {
@@ -309,18 +352,6 @@ export default class IslePreferences extends ExtensionPreferences {
         const top = new Adw.PreferencesGroup();
         top.add(header);
         page.add(top);
-        // Language: the island changes at once; this window shows it when opened again.
-        const languages = ['system', 'english', 'russian'];
-        const language = new Adw.ComboRow({
-            title: 'Language',
-            subtitle: 'As the session, or your choice; Settings show it when opened again',
-            model: Gtk.StringList.new(['As the system', 'English', '\u0420\u0443\u0441\u0441\u043a\u0438\u0439']),
-            selected: Math.max(0, languages.indexOf(settings.get_string('language'))),
-        });
-        language.connect('notify::selected', () => settings.set_string('language', languages[language.selected] ?? 'system'));
-        const languageGroup = new Adw.PreferencesGroup();
-        languageGroup.add(language);
-        page.add(languageGroup);
         const about = new Adw.PreferencesGroup();
         const link = (title, subtitle, url) => {
             const row = new Adw.ActionRow({title, subtitle, activatable: true});
@@ -369,7 +400,7 @@ export default class IslePreferences extends ExtensionPreferences {
 
     // AI plan usage: only the providers signed in on this computer are listed.
     _usagePage(settings, window) {
-        const page = new Adw.PreferencesPage({title: 'AI Usage', icon_name: 'power-profile-performance-symbolic'});
+        const page = new Adw.PreferencesPage({title: 'AI Usage', name: 'usage', icon_name: 'power-profile-performance-symbolic'});
         const found = usageProviders(settings);
         const group = new Adw.PreferencesGroup({
             title: 'Show',
@@ -416,9 +447,8 @@ export default class IslePreferences extends ExtensionPreferences {
                     settings.set_int('usage-warn', settings.get_int('usage-critical'));
             }),
         ];
-        window.connect('close-request', () => {
+        onClose(window, () => {
             ordered.forEach(id => settings.disconnect(id));
-            return false;
         });
         warnings.add(follow(warn));
         warnings.add(follow(critical));
@@ -428,7 +458,7 @@ export default class IslePreferences extends ExtensionPreferences {
 
     // The assistant: which AI and model, speech, the conversation, and its look.
     _voicePage(settings, window) {
-        const page = new Adw.PreferencesPage({title: 'Assistant', icon_name: 'audio-input-microphone-symbolic'});
+        const page = new Adw.PreferencesPage({title: 'Assistant', name: 'assistant', icon_name: 'audio-input-microphone-symbolic'});
         const installed = AI_PROVIDERS.filter(provider => findProgram(provider.command));
         const group = new Adw.PreferencesGroup({
             title: 'Voice Assistant',
@@ -520,10 +550,9 @@ export default class IslePreferences extends ExtensionPreferences {
             ...AI_PROVIDERS.map(p => settings.connect(`changed::${p.modelKey}`, (_settings, key) => followModel(key)))];
         catalog.connect(syncModel);
         // Closed, not just destroyed: the settings' handler would keep the row (and this) alive.
-        window.connect('close-request', () => {
+        onClose(window, () => {
             changed.forEach(id => settings.disconnect(id));
             catalog.destroy();
-            return false;
         });
         syncModel();
 
@@ -582,7 +611,7 @@ export default class IslePreferences extends ExtensionPreferences {
     // Each page's own settings: the tabs and their shortcuts, then the timer, the clipboard, app usage and the
     // world clocks.
     _pagesPage(settings, window) {
-        const page = new Adw.PreferencesPage({title: 'Pages', icon_name: 'view-grid-symbolic'});
+        const page = new Adw.PreferencesPage({title: 'Pages', name: 'pages', icon_name: 'view-grid-symbolic'});
         page.add(pagesGroup(settings, window));
         page.add(homeCardsGroup(settings, window));
         page.add(shortcutsGroup(settings));
@@ -596,7 +625,7 @@ export default class IslePreferences extends ExtensionPreferences {
 
     // What shows in the island on its own: notifications, the system's, music's, the calendar's, calls and agents.
     _alertsPage(settings) {
-        const page = new Adw.PreferencesPage({title: 'Alerts', icon_name: 'preferences-system-notifications-symbolic'});
+        const page = new Adw.PreferencesPage({title: 'Alerts', name: 'alerts', icon_name: 'preferences-system-notifications-symbolic'});
 
         const notes = new Adw.PreferencesGroup({title: 'Notifications'});
         // On: in the island; off: left to GNOME's own banners (`gnome-banners`).
@@ -709,9 +738,8 @@ export default class IslePreferences extends ExtensionPreferences {
                 : `${shortcut ? `${shortcut} opens it` : 'No shortcut opens it'} (Shortcuts, above). Everything stays on this computer.`;
         };
         const described = ['hidden-pages', 'super-v', 'shortcut-shelf', 'clipboard-history'].map(key => settings.connect(`changed::${key}`, describe));
-        window.connect('close-request', () => {
+        onClose(window, () => {
             described.forEach(id => settings.disconnect(id));
-            return false;
         });
         describe();
         const clear = new Adw.ActionRow({title: 'Clear history', subtitle: 'Pinned items are kept'});
@@ -729,9 +757,17 @@ export default class IslePreferences extends ExtensionPreferences {
         fillIgnoredApps(ignored, settings);
     }
 
-    // How the island looks, its clock, the top bar round it, and how it behaves.
+    // Ondaero's language; how the island looks, its clock, the top bar round it, and how it behaves.
     _islandPage(settings, window) {
-        const page = new Adw.PreferencesPage({title: 'Island', icon_name: 'preferences-desktop-appearance-symbolic'});
+        const page = new Adw.PreferencesPage({title: 'General', name: 'general',
+            icon_name: 'preferences-system-symbolic'});
+
+        // Language: this window is built again in it at once (fillPreferencesWindow), the island too (extension.js).
+        const general = new Adw.PreferencesGroup();
+        const names = {system: 'System', english: 'English', russian: '\u0420\u0443\u0441\u0441\u043a\u0438\u0439'};
+        general.add(choiceRow(settings, 'language', 'Language', 'Ondaero\u2019s words here and in the island; System follows the session',
+            LANGUAGES.map(value => [value, names[value]])));
+        page.add(general);
 
         const look = new Adw.PreferencesGroup({title: 'Look'});
         const clock = new Adw.PreferencesGroup({title: 'Clock'});
@@ -778,9 +814,8 @@ export default class IslePreferences extends ExtensionPreferences {
             gap.visible = notch && inBar;
         };
         const shapeChanged = ['island-shape', 'island-in-top-bar'].map(key => settings.connect(`changed::${key}`, byShape));
-        window.connect('close-request', () => {
+        onClose(window, () => {
             shapeChanged.forEach(id => settings.disconnect(id));
-            return false;
         });
         byShape();
         // Every clock row together: the format, then the island's clock, then the top bar's.
@@ -1150,9 +1185,8 @@ function glassRow(settings, window) {
         row.visible = settings.get_string('island-theme') === 'glass';
     };
     const changed = ['glass-tint', 'island-theme'].map(key => settings.connect(`changed::${key}`, sync));
-    window.connect('close-request', () => {
+    onClose(window, () => {
         changed.forEach(id => settings.disconnect(id));
-        return false;
     });
     sync();
     return row;
@@ -1204,9 +1238,8 @@ function topBarRow(settings, window) {
         row.sensitive = settings.get_boolean('top-bar-color');
     };
     const changed = ['top-bar-opacity', 'top-bar-style', 'top-bar-color'].map(key => settings.connect(`changed::${key}`, sync));
-    window.connect('close-request', () => {
+    onClose(window, () => {
         changed.forEach(id => settings.disconnect(id));
-        return false;
     });
     sync();
     return row;
@@ -1251,9 +1284,8 @@ function blackBesideWindowsRow(settings, window) {
         row.sensitive = opacity < 100 && settings.get_boolean('top-bar-color');
     };
     const changed = ['top-bar-opacity', 'top-bar-style', 'top-bar-color'].map(key => settings.connect(`changed::${key}`, sync));
-    window.connect('close-request', () => {
+    onClose(window, () => {
         changed.forEach(id => settings.disconnect(id));
-        return false;
     });
     sync();
     return row;
@@ -1456,10 +1488,9 @@ function pagesGroup(settings, window) {
         }
     };
     const changed = settings.connect('changed::hidden-pages', sync);
-    window.connect('close-request', () => {
+    onClose(window, () => {
         settings.disconnect(changed);
         settings.disconnect(orderChanged);
-        return false;
     });
     sync();
     return group;
@@ -1491,9 +1522,8 @@ function homeCardsGroup(settings, window) {
     };
     const changed = ['home-cards', 'hidden-pages', ...Object.values(TAB_KEYS)]
         .map(key => settings.connect(`changed::${key}`, sync));
-    window.connect('close-request', () => {
+    onClose(window, () => {
         changed.forEach(id => settings.disconnect(id));
-        return false;
     });
     sync();
     return group;
@@ -1542,9 +1572,8 @@ function usageOrderGroup(settings, window, found) {
     };
     sync();
     const changed = settings.connect('changed::usage-order', sync);
-    window.connect('close-request', () => {
+    onClose(window, () => {
         settings.disconnect(changed);
-        return false;
     });
     return group;
 }
@@ -1670,11 +1699,10 @@ function worldClocksGroup(settings, window) {
         });
     };
     next();
-    window.connect('close-request', () => {
+    onClose(window, () => {
         shell.disconnect(changed);
         settings.disconnect(clockChanged);
         GLib.Source.remove(timer);
-        return false;
     });
     refresh();
     return group;
@@ -2565,13 +2593,12 @@ function updateRows(settings, window, version, dir) {
         return monitor;
     });
     const changed = settings.connect('changed::check-updates', () => sync());
-    window.connect('close-request', () => {
+    onClose(window, () => {
         monitors.forEach(monitor => monitor.cancel());
         settings.disconnect(changed);
         if (watching)
             GLib.Source.remove(watching);
         watching = 0;
-        return false;
     });
     sync();
     return [status, check];

@@ -4161,6 +4161,14 @@ const LINES = new Map([
 [
 "This computer stops syncing with your other devices, and the hub's tasks kept here are deleted",
 "Компьютер перестанет синхронизироваться с другими устройствами, а сохранённые здесь задачи хаба будут удалены"
+],
+[
+"General",
+"Общие"
+],
+[
+"Ondaero’s words here and in the island; System follows the session",
+"Слова Ondaero здесь и в острове; «Система» — как в сеансе"
 ]
 ]);
 

@@ -13,6 +13,7 @@ import {patched} from './ruPatch.js';
 import {tr} from './ruRules.js';
 import * as Rules from './taskRules.js';
 import {TasksLink, newId} from './tasksLink.js';
+import {onClose} from './windowScope.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -119,10 +120,9 @@ export function tasksPage(window) {
         schedule();
         editor?.stateChanged();
     });
-    window.connect('close-request', () => {
+    onClose(window, () => {
         editor?.flush();
         link.destroy();
-        return false;
     });
 
     // The top: which view, the hub's state, lists made and renamed, adding a task.
