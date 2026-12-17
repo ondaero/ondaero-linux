@@ -31,10 +31,11 @@ export class TasksLink {
         this._cache = this._cacheName(hub);
         this.state = this._loadState();
         this.state.online = false;
-        this.state.personalPlan = null;
+        // This connection's plan_list asked (its request id), whether it was answered, and the plan_set on the way
+        // (request id: [task, day]). The choices themselves wait in state.planPending, kept with the tasks.
         this._planGet = null;
+        this._planReady = false;
         this._planWrites = new Map();
-        this._planAfterCreate = new Map();
         /** 'none' (not joined), 'connecting', 'online', 'removed'. */
         this.status = 'connecting';
         this._session = HubLink.session(10);
@@ -105,21 +106,28 @@ export class TasksLink {
         this._changed('state');
     }
 
-    canPlan() {
-        return this.online && this.state.personalPlan !== null;
+    /**
+     * A task put in My day (`day`) or taken out (null) for this person alone, when the hub keeps a plan for each;
+     * false when it does not (the task's own plan_day is My day there). Kept here until the hub confirms it, sent
+     * once it has the task and its plan is read.
+     */
+    plan(id, day) {
+        if (!Rules.personalPlans(this.state))
+            return false;
+        Rules.planHere(this.state, id, day);
+        this._sendPlans();
+        this._changed('state');
+        return true;
     }
 
-    plan(id, day, afterCreate = false) {
-        if (!this.canPlan())
-            return false;
-        if (afterCreate) {
-            this._planAfterCreate.set(id, day);
-            return true;
+    _sendPlans() {
+        if (!this._planReady || !this.online)
+            return;
+        const sending = new Set([...this._planWrites.values()].map(([id]) => id));
+        for (const [id, message] of Rules.planMessages(this.state, newId, sending)) {
+            this._planWrites.set(message.request_id, [id, message.day]);
+            this._send(message);
         }
-        const request_id = newId();
-        this._planWrites.set(request_id, id);
-        this._send({t: 'team', op: 'plan_set', request_id, task_id: id, day});
-        return true;
     }
 
     delete(id) {
@@ -302,7 +310,6 @@ export class TasksLink {
             this._local = local;
             this._cache = cache;
             this.state = this._loadState();
-            this.state.personalPlan = null;
         }
         if (local) {
             this._setStatus('local');
@@ -363,10 +370,9 @@ export class TasksLink {
             if (this._connection !== connection)
                 return;
             this._connection = null;
-            this.state.personalPlan = null;
             this._planGet = null;
+            this._planReady = false;
             this._planWrites.clear();
-            this._planAfterCreate.clear();
             this._setStatus('connecting');
             this._later();
         });
@@ -389,20 +395,30 @@ export class TasksLink {
         case 'welcome':
             state.offset = (message.server_ms ?? Date.now()) - Date.now();
             Rules.heardWelcome(state, message);
-            this.state.personalPlan = null;
-            this._planGet = newId();
+            this._planGet = null;
+            this._planReady = false;
+            this._planWrites.clear();
             this._setStatus('online');
-            this._send({t: 'team', op: 'plan_list', request_id: this._planGet});
+            // Only a hub that says it keeps personal plans is asked: an older one drops `team` unanswered.
+            if (Rules.personalPlans(state)) {
+                this._planGet = newId();
+                this._send({t: 'team', op: 'plan_list', request_id: this._planGet});
+            }
             for (const out of Rules.unsentMessages(state))
                 this._send(out);
             break;
         case 'team_result':
             if (message.request_id === this._planGet && message.op === 'plan_list') {
                 this._planGet = null;
-                if (message.ok && Array.isArray(message.result))
-                    state.personalPlan = Object.fromEntries(message.result.filter(item => state.tasks[item.task_id])
-                        .map(({task_id, day}) => [task_id, day]));
-            } else if (message.op === 'plan_set' && this._planWrites.delete(message.request_id)) {
+                if (message.ok && Array.isArray(message.result)) {
+                    Rules.heardPlanList(state, message.result);
+                    this._planReady = true;
+                    this._sendPlans();
+                }
+            } else if (message.op === 'plan_set' && this._planWrites.has(message.request_id)) {
+                const [id, day] = this._planWrites.get(message.request_id);
+                this._planWrites.delete(message.request_id);
+                Rules.heardPlanSet(state, id, day, Boolean(message.ok));
                 if (!message.ok)
                     this._onChange?.('planning-failed');
             } else {
@@ -417,12 +433,9 @@ export class TasksLink {
             if (message.op === 'delete')
                 Rules.heardDelete(state, message.id, message.updated_ms ?? 0);
             else if (message.task?.id) {
-                const id = message.task.id;
                 Rules.heardPut(state, message.task);
-                if (!Object.hasOwn(state.unsent, id) && this._planAfterCreate.has(id)) {
-                    this.plan(id, this._planAfterCreate.get(id));
-                    this._planAfterCreate.delete(id);
-                }
+                // A task made here and put in My day: its plan goes once the hub has it.
+                this._sendPlans();
             }
             break;
         case 'list':
@@ -456,10 +469,7 @@ export class TasksLink {
         default:
             return;
         }
-        for (const id of Object.keys(state.personalPlan ?? {})) {
-            if (!state.tasks[id])
-                delete state.personalPlan[id];
-        }
+        Rules.evictPlans(state);
         this._changed('state');
     }
 
@@ -475,7 +485,7 @@ export class TasksLink {
     }
 
     _saveNow() {
-        const {comments: _thread, online: _o, personalPlan: _plan, ...kept} = this.state;
+        const {comments: _thread, online: _o, ...kept} = this.state;
         HubLink.writeConfig(this._cache, JSON.stringify(kept));
     }
 }

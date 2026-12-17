@@ -292,12 +292,14 @@ export function tasksPage(window) {
             toast('Choose a writable list before adding a task');
             return;
         }
-        if (view === 'myday' && (!Rules.isPersonalTask(link.state, task) || link.canPlan())) {
+        // A hub with a My day for each person keeps the choice apart (shown at once, sent once it has the task);
+        // otherwise My day is the task's plan_day, as before.
+        const personal = view === 'myday' && Rules.personalPlans(link.state);
+        if (personal)
             task.plan_day = null;
-            if (!link.plan(task.id, today(), true))
-                toast('My day is unavailable; look for the task in its list');
-        }
         link.put(task);
+        if (personal)
+            link.plan(task.id, today());
         add.text = '';
     };
     add.connect('apply', addTask);
@@ -448,12 +450,8 @@ function taskEditor(window, link, id, toast, onGone) {
         active: draft.pinned});
     pinned.connect('notify::active', () => {
         draft.pinned = pinned.active;
-        if (pinned.active && !Rules.personalDayOf(state(), draft)) {
-            if (link.canPlan())
-                link.plan(id, today());
-            else if (Rules.isPersonalTask(state(), draft))
-                draft.plan_day = today();
-        }
+        if (pinned.active && !Rules.personalDayOf(state(), draft) && !link.plan(id, today()))
+            draft.plan_day = today();
         save();
     });
     main.add(pinned);
@@ -464,7 +462,8 @@ function taskEditor(window, link, id, toast, onGone) {
         syncingPlan = true;
         planned.active = day === today();
         planned.subtitle = day && day !== today() ? `Planned for ${dayName(day)}` : '';
-        planned.sensitive = link.canPlan() || (!viewer && Rules.isPersonalTask(state(), draft));
+        // A viewer plans their own day where the hub keeps one for each person; the shared plan_day is not theirs.
+        planned.sensitive = Rules.personalPlans(state()) || !viewer;
         syncingPlan = false;
     };
     showPlan();
@@ -472,14 +471,11 @@ function taskEditor(window, link, id, toast, onGone) {
         if (syncingPlan)
             return;
         const day = planned.active ? today() : null;
-        if (link.plan(id, day)) {
-            showPlan();
-        } else if (!viewer && Rules.isPersonalTask(state(), draft)) {
+        if (!link.plan(id, day)) {
             draft.plan_day = day;
             save();
-        } else {
-            showPlan();
         }
+        showPlan();
     });
     main.add(planned);
     const lists = state().lists.filter(l => canChangeList(state(), l) || l.id === draft.list_id);

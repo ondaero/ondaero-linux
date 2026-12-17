@@ -13,7 +13,7 @@ export const MAX_SUBTASKS = 100;
 /** Nothing kept yet. */
 export function emptyState() {
     return {me: null, spaces: [], members: [], lists: [], tasks: {}, unsent: {}, comments: {}, online: false,
-        offset: 0, at: 0};
+        offset: 0, at: 0, caps: null, personalPlan: null, planPending: {}};
 }
 
 /** Local-only planner data, never pending for a later Hub sign-in. */
@@ -33,8 +33,11 @@ export function stateOf(json) {
     const state = {...emptyState(), ...(json && typeof json === 'object' ? json : {})};
     for (const key of ['spaces', 'members', 'lists'])
         state[key] = Array.isArray(state[key]) ? state[key] : [];
-    for (const key of ['tasks', 'unsent', 'comments'])
-        state[key] = state[key] && typeof state[key] === 'object' && !Array.isArray(state[key]) ? state[key] : {};
+    const object = value => value && typeof value === 'object' && !Array.isArray(value);
+    for (const key of ['tasks', 'unsent', 'comments', 'planPending'])
+        state[key] = object(state[key]) ? state[key] : {};
+    for (const key of ['caps', 'personalPlan'])
+        state[key] = object(state[key]) ? state[key] : null;
     return state;
 }
 
@@ -115,6 +118,9 @@ export function heardDelete(state, id, updatedMs = 0) {
 /** The hub's whole list (its welcome) beside the changes it has not had: what to keep, the rest still to send. */
 export function heardWelcome(state, message) {
     state.me = message.me ?? state.me;
+    // What the hub can do besides tasks; an older hub says nothing (and drops what it does not know).
+    const caps = message.team_capabilities;
+    state.caps = caps && typeof caps === 'object' && !Array.isArray(caps) ? {...caps} : null;
     if (Array.isArray(message.spaces))
         state.spaces = message.spaces;
     if (Array.isArray(message.members))
@@ -254,25 +260,88 @@ export function addDays(day, n) {
 const byDue = (a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999') ||
     (a.due_time ?? '99').localeCompare(b.due_time ?? '99') || a.created_ms - b.created_ms;
 
-/** My day: chosen for today, and pinned ones chosen earlier and not done; pinned first. */
+/** Whether a task is in this person's own space: its owner, alone there, with the space's default list. */
 export function isPersonalTask(state, task) {
     const space = spaceOf(state, task);
     return space?.role === 'owner' && state.lists.some(l => l.space_id === space.id && l.default) &&
         state.members.filter(m => m.space_id === space.id).length === 1;
 }
 
-export function personalDayOf(state, task) {
-    if (state.personalPlan)
-        return state.personalPlan[task.id] ?? null;
-    return !Object.hasOwn(state, 'personalPlan') || isPersonalTask(state, task) ? task.plan_day : null;
+/**
+ * Whether the hub keeps a My day for each person (ondaero-hub docs/personal-plan.md), as its last welcome said in
+ * `team_capabilities`. A hub that does not say so drops `t: "team"` unanswered: there My day is the task's shared
+ * plan_day, as before.
+ */
+export function personalPlans(state) {
+    return state.caps?.personal_plan === true;
 }
 
+/**
+ * The day a task is in this person's My day. With personal plans: a choice made here and not yet confirmed first,
+ * then the hub's snapshot (plan_list); before any snapshot, only a personal task's old plan_day counts, never a team
+ * task's.
+ */
+export function personalDayOf(state, task) {
+    if (!personalPlans(state))
+        return task.plan_day;
+    if (Object.hasOwn(state.planPending, task.id))
+        return state.planPending[task.id];
+    if (state.personalPlan)
+        return state.personalPlan[task.id] ?? null;
+    return isPersonalTask(state, task) ? task.plan_day : null;
+}
+
+/** My day: chosen for today, and pinned ones chosen earlier and not done; pinned first. */
 export function myDay(state, today, showDone = false) {
     return Object.values(state.tasks).filter(task => {
         const day = personalDayOf(state, task);
-        const chosen = day === today || ((!Object.hasOwn(state, 'personalPlan') || isPersonalTask(state, task)) && task.pinned && !task.done && day && day < today);
-        return chosen && (showDone || !task.done);
+        const carried = (!personalPlans(state) || isPersonalTask(state, task)) && task.pinned && !task.done &&
+            day && day < today;
+        return (day === today || carried) && (showDone || !task.done);
     }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || byDue(a, b));
+}
+
+/** A task put in (a day) or taken out of (null) My day here: kept until the hub confirms it. */
+export function planHere(state, id, day) {
+    state.planPending[id] = day;
+    return state;
+}
+
+/**
+ * The plan_set messages for the choices the hub has not confirmed, `[taskId, message]`: only for tasks the hub has
+ * (a task made here waits until its put is confirmed), none already on the way (`sending`).
+ */
+export function planMessages(state, makeId, sending = new Set()) {
+    return Object.entries(state.planPending)
+        .filter(([id]) => state.tasks[id] && !Object.hasOwn(state.unsent, id) && !sending.has(id))
+        .map(([id, day]) => [id, {t: 'team', op: 'plan_set', request_id: makeId(), task_id: id, day}]);
+}
+
+/** The hub's answer to a plan_set: the snapshot takes it, and the choice here is settled unless made again since. */
+export function heardPlanSet(state, id, day, ok) {
+    if (ok && state.personalPlan)
+        state.personalPlan[id] = day;
+    if (Object.hasOwn(state.planPending, id) && (!ok || state.planPending[id] === day))
+        delete state.planPending[id];
+    return state;
+}
+
+/** The hub's whole plan (plan_list): it replaces the snapshot; choices still waiting here stay on top. */
+export function heardPlanList(state, items) {
+    state.personalPlan = Object.fromEntries(items.filter(item => item && state.tasks[item.task_id])
+        .map(({task_id, day}) => [task_id, day ?? null]));
+    return state;
+}
+
+/** Plans of tasks no longer here go (a task deleted, a space left). */
+export function evictPlans(state) {
+    for (const map of [state.personalPlan ?? {}, state.planPending]) {
+        for (const id of Object.keys(map)) {
+            if (!state.tasks[id])
+                delete map[id];
+        }
+    }
+    return state;
 }
 
 /** The next seven days from today (late ones on today), by day: [[day, tasks]]. */

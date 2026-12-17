@@ -231,6 +231,7 @@ test('private My day uses the authoritative snapshot and never falls back to a t
     state.lists = [{id: 'mine', space_id: 'mine', default: true}, {id: 'team', space_id: 'team'}];
     state.tasks = {mine: task('mine'), team: task('team')};
     const planned = () => R.myDay(state, day).map(t => t.id);
+    state.caps = {team: true, personal_plan: true};
     state.personalPlan = null;
     assert.deepEqual(planned(), ['mine']);
     state.personalPlan = {};
@@ -262,4 +263,74 @@ test('a task with no list counts in the default list\'s workspace, as in its lis
     assert.deepEqual(Object.keys(R.inSpace(state, 'personal').tasks), ['loose']);
     assert.deepEqual(Object.keys(R.inSpace(state, 'team').tasks), ['there']);
     assert.deepEqual(R.inList(R.inSpace(state, 'personal'), 'inbox').map(t => t.id), ['loose']);
+});
+
+const teamDay = () => {
+    const state = R.emptyState();
+    state.spaces = [{id: 'mine', role: 'owner'}, {id: 'team', role: 'editor'}];
+    state.members = [{space_id: 'mine', person_id: 'me'}, {space_id: 'team', person_id: 'me'},
+        {space_id: 'team', person_id: 'other'}];
+    state.lists = [{id: 'mine', space_id: 'mine', default: true}, {id: 'team', space_id: 'team'}];
+    return state;
+};
+
+test('a hub that does not say it keeps personal plans keeps My day on the shared plan_day', () => {
+    const day = '2026-12-17';
+    const state = teamDay();
+    R.heardWelcome(state, {me: {person_id: 'me'}, tasks: [{id: 't', list_id: 'team', plan_day: day, title: 't'}]});
+    assert.equal(R.personalPlans(state), false);
+    assert.deepEqual(R.myDay(state, day).map(t => t.id), ['t']);
+    R.heardWelcome(state, {team_capabilities: {team: true, personal_plan: true}, tasks: []});
+    assert.equal(R.personalPlans(state), true);
+    // Kept with the cache, so the next start offline knows it too.
+    assert.equal(R.personalPlans(R.stateOf(JSON.parse(JSON.stringify(state)))), true);
+});
+
+test('a My day choice made offline shows at once and goes as plan_set once the hub has the task', () => {
+    const day = '2026-12-17';
+    const state = teamDay();
+    state.caps = {team: true, personal_plan: true};
+    R.changeHere(state, {id: 'new', title: 'new', list_id: 'team', plan_day: null}, 100);
+    R.planHere(state, 'new', day);
+    assert.deepEqual(R.myDay(state, day).map(t => t.id), ['new']);
+    assert.equal(state.tasks.new.plan_day, null);
+    let n = 0;
+    const ids = () => `r${n++}`;
+    // Not yet confirmed by the hub: the plan waits, and survives a restart.
+    assert.deepEqual(R.planMessages(state, ids), []);
+    const again = R.stateOf(JSON.parse(JSON.stringify(state)));
+    assert.deepEqual(again.planPending, {new: day});
+    R.heardPut(again, {...again.tasks.new});
+    const [[id, message]] = R.planMessages(again, ids);
+    assert.equal(id, 'new');
+    assert.deepEqual(message, {t: 'team', op: 'plan_set', request_id: 'r0', task_id: 'new', day});
+    assert.deepEqual(R.planMessages(again, ids, new Set(['new'])), []);
+    // The plan_list snapshot does not undo a choice still waiting; the answer settles it.
+    R.heardPlanList(again, [{task_id: 'new', day: null}, {task_id: 'gone', day}]);
+    assert.deepEqual(again.personalPlan, {new: null});
+    assert.equal(R.personalDayOf(again, again.tasks.new), day);
+    R.heardPlanSet(again, 'new', day, true);
+    assert.deepEqual(again.planPending, {});
+    assert.equal(again.personalPlan.new, day);
+    // Taken out again and refused: the choice goes, the snapshot stays.
+    R.planHere(again, 'new', null);
+    R.heardPlanSet(again, 'new', null, false);
+    assert.deepEqual(again.planPending, {});
+    assert.equal(R.personalDayOf(again, again.tasks.new), day);
+    // A task deleted takes its plans with it.
+    R.planHere(again, 'new', null);
+    R.heardDelete(again, 'new', 1e15);
+    R.evictPlans(again);
+    assert.deepEqual([again.planPending, again.personalPlan], [{}, {}]);
+});
+
+test('a plan answer for an older choice does not settle a newer one made since', () => {
+    const state = teamDay();
+    state.caps = {personal_plan: true};
+    state.personalPlan = {};
+    state.tasks.t = R.taskOf({id: 't', list_id: 'team'});
+    R.planHere(state, 't', '2026-12-17');
+    R.planHere(state, 't', null);
+    R.heardPlanSet(state, 't', '2026-12-17', true);
+    assert.deepEqual(state.planPending, {t: null});
 });
