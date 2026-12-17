@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Getting onto a hub, in Settings (ondaero onboarding-spec.md, C1–C7): Welcome and its steps (this computer only, join
-// a hub, set up a new hub), found on the network or by address, set up with the setup code or joined with a code from
-// another device, an invite or an e-mail; then, once, moving the tasks made before: a screen of its own over the whole
-// window, each step a page with Back. And the approval page a device asking to join opens from its notification
-// (Review…), where whose device it is is chosen, over Devices. Both window.push_subpage. Settings' process only; the
-// rules are in onboardingRules.js.
+// Getting onto a hub, in Settings (ondaero onboarding-spec.md, C1–C7; welcome-v2-spec.md): Welcome and its steps
+// (only on this device, an Ondaero account, your own server: join a hub or set up a new one), found on the network or
+// by address, set up with the setup code or joined with a code from another device, an invite or an e-mail; then,
+// once, moving the tasks made before: a screen of its own over the whole window, each step a page with Back. And the
+// approval page a device asking to join opens from its notification (Review…), where whose device it is is chosen,
+// over Devices. Both window.push_subpage. Settings' process only; the rules are in onboardingRules.js.
 
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
@@ -115,6 +115,49 @@ function row(title, subtitle, iconName, then) {
     return made;
 }
 
+let badgeStyled = false;
+
+/** A small pill beside a title: "Soon", "Self-host", "New hub — needs setup". */
+export function badge(text) {
+    if (!badgeStyled) {
+        badgeStyled = true;
+        const provider = new Gtk.CssProvider();
+        provider.load_from_string('.ondaero-badge { border-radius: 999px; padding: 1px 8px; ' +
+            'background-color: alpha(currentColor, 0.12); }');
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
+    return new Gtk.Label({label: text, valign: Gtk.Align.CENTER, css_classes: ['caption-heading', 'accent',
+        'ondaero-badge']});
+}
+
+/**
+ * Large cards to choose from (Welcome's, Your own server's): {id, title, subtitle, icon, badge} from onboardingRules,
+ * each with its badge beside the title; `then(id)` when one is chosen.
+ */
+function cardList(cards, then) {
+    const list = new Gtk.ListBox({selection_mode: Gtk.SelectionMode.NONE, css_classes: ['boxed-list']});
+    for (const card of cards) {
+        const line = new Gtk.Box({spacing: 12, margin_top: 12, margin_bottom: 12, margin_start: 12, margin_end: 12});
+        line.append(new Gtk.Image({icon_name: card.icon, icon_size: Gtk.IconSize.LARGE}));
+        const words = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3, hexpand: true,
+            valign: Gtk.Align.CENTER});
+        const top = new Gtk.Box({spacing: 8});
+        top.append(new Gtk.Label({label: card.title, xalign: 0, wrap: true, css_classes: ['heading']}));
+        if (card.badge)
+            top.append(badge(card.badge));
+        words.append(top);
+        words.append(new Gtk.Label({label: card.subtitle, xalign: 0, wrap: true, css_classes: ['dim-label', 'caption']}));
+        line.append(words);
+        line.append(new Gtk.Image({icon_name: 'go-next-symbolic'}));
+        const made = new Gtk.ListBoxRow({child: line, activatable: true});
+        made._cardId = card.id;
+        list.append(made);
+    }
+    list.connect('row-activated', (_list, chosen) => then(chosen._cardId));
+    return list;
+}
+
 /** The extension's icon for Welcome's hero (isle-logo.png beside prefs.js); null when it can't be read. */
 function logoTexture(path) {
     if (!path)
@@ -156,10 +199,11 @@ function primaryArea(label) {
 /**
  * Welcome (C1) and the steps after it, as a screen of their own: one page over the whole Settings window (no page
  * list, no other pages), holding a navigation view of its own whose pages are the steps, each with its header, Back
- * and title. It leaves (Use on this device only, Done, Move or Keep) for Settings on Tasks, or with `cancel` (opened
- * from Devices) back to Devices; a window closed meanwhile opens on Settings next time (prefs-page is read once).
- * `shared.link` is the Tasks page's line (moving the tasks made before), `shared.hubChanged()` draws Devices again
- * once joined, `shared.path` is where the extension's icon is. `settings`' onboarding-done says a choice was made.
+ * and title. It leaves (Only on this device, Use on this device, Done, Move or Keep) for Settings on Tasks, or with
+ * `cancel` (opened from Devices) back to Devices; a window closed meanwhile opens on Settings next time (prefs-page is
+ * read once). `shared.link` is the Tasks page's line (moving the tasks made before), `shared.hubChanged()` draws
+ * Devices again once joined, `shared.path` is where the extension's icon is. `settings`' onboarding-done says a
+ * choice was made.
  */
 export function openWelcome(window, settings, shared = {}, {cancel = false} = {}) {
     const toast = title => window.add_toast?.(new Adw.Toast({title}));
@@ -213,7 +257,15 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
         return group;
     };
 
-    // C1: the extension's icon, its name and one line, then the three choices as large cards.
+    // C1 (Welcome v2): the extension's icon, its name and one line, then the three ways to start as large cards.
+    const chosen = id => {
+        if (id === 'local')
+            leave('local');
+        else if (id === 'cloud')
+            go(cloud);
+        else
+            go(selfHost);
+    };
     const welcome = () => {
         const header = new Adw.HeaderBar({show_title: false});
         if (cancel) {
@@ -221,13 +273,7 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
             back.connect('clicked', () => leave('cancel'));
             header.pack_start(back);
         }
-        const cards = new Gtk.ListBox({selection_mode: Gtk.SelectionMode.NONE, css_classes: ['boxed-list']});
-        cards.append(row('Use on this device only', 'Everything stays here. You can connect a hub later.',
-            'computer-symbolic', () => leave('local')));
-        cards.append(row('Join a hub', 'Sign in to a hub you or your family already use.', 'network-workgroup-symbolic',
-            () => go(find, 'join')));
-        cards.append(row('Set up a new hub', 'Run Ondaero Hub on a home server, a Raspberry Pi or a NAS.',
-            'network-server-symbolic', () => go(install)));
+        const cards = cardList(R.welcomeCards(), chosen);
         const logo = logoTexture(shared.path);
         const hero = new Adw.StatusPage({title: 'Welcome to Ondaero', description: 'Your tasks and notes on every device.',
             ...logo ? {paintable: logo} : {icon_name: 'emblem-synchronizing-symbolic'},
@@ -235,6 +281,39 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
         const view = new Adw.ToolbarView({content: hero});
         view.add_top_bar(header);
         return new Adw.NavigationPage({title: say('Welcome'), child: view, can_pop: false});
+    };
+
+    // Card 2: the Ondaero account. Until the cloud opens, a page that says so, with this device or your own server.
+    // TODO(cloud): with R.cloudStep() === 'email', go(byEmail, R.cloudHub()) instead, once hubLink checks the cloud's
+    // certificate against the system's roots (see R.CLOUD_READY).
+    const cloud = () => {
+        const {page, body} = stepPage('Ondaero account');
+        const group = new Adw.PreferencesGroup();
+        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 24, margin_top: 12});
+        box.append(new Gtk.Label({label: 'Ondaero’s cloud is being prepared. Until then, use Ondaero on this device ' +
+            'or connect your own server — your tasks can move to the account later.',
+        wrap: true, justify: Gtk.Justification.CENTER}));
+        const buttons = new Gtk.Box({spacing: 12, halign: Gtk.Align.CENTER});
+        const own = new Gtk.Button({label: 'Your own server', css_classes: ['pill']});
+        own.connect('clicked', () => go(selfHost));
+        const here = new Gtk.Button({label: 'Use on this device', css_classes: ['pill', 'suggested-action']});
+        here.connect('clicked', () => leave('local'));
+        buttons.append(own);
+        buttons.append(here);
+        box.append(buttons);
+        group.add(box);
+        body.add(group);
+        return page;
+    };
+
+    // Card 3: your own server, a hub already running (Find your hub) or a new one (the guide).
+    const selfHost = () => {
+        const {page, body} = stepPage('Your own server');
+        const group = new Adw.PreferencesGroup({description: 'Ondaero Hub runs on your own computer, Raspberry Pi or ' +
+            'NAS. Your data never leaves it.'});
+        group.add(cardList(R.selfHostCards(), id => (id === 'connect' ? go(find, 'join') : go(install))));
+        body.add(group);
+        return page;
     };
 
     // C1: running a hub of one's own, in three steps; then finding it.
@@ -338,8 +417,7 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
                 const made = asTyped(() => new Adw.ActionRow({title: hub.name, subtitle: hub.address,
                     use_markup: false, activatable: true}));
                 if (hub.setup) {
-                    made.add_suffix(new Gtk.Label({label: say('New hub — needs setup'), valign: Gtk.Align.CENTER,
-                        css_classes: ['caption-heading', 'accent']}));
+                    made.add_suffix(badge(say('New hub — needs setup')));
                 }
                 made.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
                 made.connect('activated', () => reach(current => HubLink.probe(hub.host, hub.port, '', current)));

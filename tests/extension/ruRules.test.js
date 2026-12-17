@@ -92,3 +92,16 @@ test('the onboarding screen of its own is Russian', () => {
     assert.equal(tr('How do you want to sign in?'), 'Как вы хотите войти?');
     assert.equal(tr('Move'), 'Перенести');
 });
+
+test('Welcome v2 (three ways to start, the Ondaero account, your own server) is Russian; Self-host stays', () => {
+    assert.equal(tr('Only on this device'), 'Только на этом устройстве');
+    assert.equal(tr('Ondaero account'), 'Аккаунт Ondaero');
+    assert.equal(tr('Your own server'), 'Свой сервер');
+    assert.equal(tr('Soon'), 'Скоро');
+    assert.equal(tr('Self-host'), 'Self-host');
+    assert.equal(tr('Use on this device'), 'Использовать на этом устройстве');
+    assert.equal(tr('Connect to my server'), 'Подключиться к своему серверу');
+    assert.equal(tr('Install a new server'), 'Установить новый сервер');
+    assert.equal(tr('Step-by-step guide: Docker, Raspberry Pi or NAS.'),
+        'Пошаговая инструкция: Docker, Raspberry Pi или NAS.');
+});

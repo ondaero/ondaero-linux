@@ -32,6 +32,9 @@ All notable changes to Isle are listed here. The format follows
   it is a page with Back and its title and one main button, and the number to compare with the other device is shown
   large while it waits. Done, Move, Keep or Use on this device only leave it for Settings on Tasks; a window closed
   meanwhile opens on Settings next time. Devices → Connect to a hub opens the same screen, with Cancel.
+- **GNOME: Welcome v2, three ways to start.** Only on this device, Ondaero account (marked "Soon": a page says the
+  cloud is being prepared, with Your own server or Use on this device) and Your own server (marked "Self-host": Connect
+  to my server opens Find your hub, Install a new server the setup guide). In Russian too.
 - **GNOME: Profile** at the top of Devices: your name and e-mail (changed on the hub), where you are signed in, and
   Sign out of this hub, which says what happens to the tasks.
 - **GNOME: choosing whose device it is.** A device asking to join has Review… in its notification (Deny stays):

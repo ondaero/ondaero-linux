@@ -4243,6 +4243,62 @@ const LINES = new Map([
 "Запустите Ondaero Hub на домашнем сервере, Raspberry Pi или NAS."
 ],
 [
+"Only on this device",
+"Только на этом устройстве"
+],
+[
+"Everything stays here. You can connect later.",
+"Всё останется здесь. Подключиться можно позже."
+],
+[
+"Ondaero account",
+"Аккаунт Ondaero"
+],
+[
+"Sign in with e-mail. Sync without your own server.",
+"Вход по e-mail. Синхронизация без своего сервера."
+],
+[
+"Soon",
+"Скоро"
+],
+[
+"Your own server",
+"Свой сервер"
+],
+[
+"Self-host: Ondaero Hub at home, on a Raspberry Pi or NAS.",
+"Self-host: Ondaero Hub дома, на Raspberry Pi или NAS."
+],
+[
+"Ondaero’s cloud is being prepared. Until then, use Ondaero on this device or connect your own server — your tasks can move to the account later.",
+"Облако Ondaero ещё готовится. А пока пользуйтесь Ondaero на этом устройстве или подключите свой сервер — задачи можно будет перенести в аккаунт позже."
+],
+[
+"Use on this device",
+"Использовать на этом устройстве"
+],
+[
+"Ondaero Hub runs on your own computer, Raspberry Pi or NAS. Your data never leaves it.",
+"Ondaero Hub работает на вашем компьютере, Raspberry Pi или NAS. Данные не покидают его."
+],
+[
+"Connect to my server",
+"Подключиться к своему серверу"
+],
+[
+"The hub is already running at home or at work.",
+"Хаб уже работает дома или на работе."
+],
+[
+"Install a new server",
+"Установить новый сервер"
+],
+[
+"Step-by-step guide: Docker, Raspberry Pi or NAS.",
+"Пошаговая инструкция: Docker, Raspberry Pi или NAS."
+],
+[
 "On the computer that will be the hub, with Docker installed:",
 "На компьютере, который станет хабом, с установленным Docker:"
 ],

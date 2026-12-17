@@ -162,3 +162,26 @@ test('Done asks about moving tasks only when there are some', () => {
     assert.equal(R.movePrompt(1), 'Move 1 task from this device to the hub?');
     assert.equal(R.movePrompt(4), 'Move 4 tasks from this device to the hub?');
 });
+
+test('Welcome offers this device, an Ondaero account (Soon until the cloud opens) and your own server', () => {
+    const cards = R.welcomeCards(false);
+    assert.deepEqual(cards.map(card => card.id), ['local', 'cloud', 'selfHost']);
+    assert.deepEqual(cards.map(card => card.title), ['Only on this device', 'Ondaero account', 'Your own server']);
+    assert.deepEqual(cards.map(card => card.badge), ['', 'Soon', 'Self-host']);
+    assert.equal(R.welcomeCards(true)[1].badge, '');
+    assert.equal(R.welcomeCards()[1].badge, R.CLOUD_READY ? '' : 'Soon');
+});
+
+test('the Ondaero account card says the cloud is coming until it is ready, then signs in by e-mail there', () => {
+    assert.equal(R.CLOUD_READY, false);
+    assert.equal(R.cloudStep(), 'soon');
+    assert.equal(R.cloudStep(true), 'email');
+    assert.deepEqual(R.cloudHub(), {host: 'hub.ondaero.com', port: 443, name: 'Ondaero', address: 'hub.ondaero.com',
+        fingerprint: '', setup: false, emailSignin: true});
+    assert.deepEqual(R.signInChoices(R.cloudHub()), ['device', 'email', 'invited']);
+});
+
+test('your own server connects to a running hub or installs a new one', () => {
+    assert.deepEqual(R.selfHostCards().map(card => [card.id, card.title, card.badge]),
+        [['connect', 'Connect to my server', ''], ['install', 'Install a new server', '']]);
+});

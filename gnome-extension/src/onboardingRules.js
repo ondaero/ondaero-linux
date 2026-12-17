@@ -276,3 +276,48 @@ export function movePrompt(count) {
         return '';
     return count === 1 ? 'Move 1 task from this device to the hub?' : `Move ${count} tasks from this device to the hub?`;
 }
+
+/** Ondaero's own hub (welcome-v2-spec.md, card 2): a public address on the usual HTTPS port. */
+export const CLOUD_HUB = 'hub.ondaero.com';
+export const CLOUD_PORT = 443;
+
+/**
+ * Whether the cloud is open. Until it is, the "Ondaero account" card says "Soon" and opens a page that says so.
+ * TODO(cloud): once true, the card goes straight to Code by e-mail against cloudHub(), no hub to find; that needs
+ * hubLink to check CLOUD_HUB's certificate against the system's roots (not pinned, no fingerprint) and to sign in
+ * without the fingerprint-bound join proof. See cloudStep() and onboardingPage.js.
+ */
+export const CLOUD_READY = false;
+
+/** Where Welcome's "Ondaero account" card leads: 'soon' (the cloud is being prepared) or 'email' (sign in). */
+export function cloudStep(ready = CLOUD_READY) {
+    return ready ? 'email' : 'soon';
+}
+
+/** The cloud as a hub the sign-in pages take: no fingerprint (its certificate is a public one), e-mail sign-in. */
+export function cloudHub() {
+    return {host: CLOUD_HUB, port: CLOUD_PORT, name: 'Ondaero', address: CLOUD_HUB, fingerprint: '', setup: false,
+        emailSignin: true};
+}
+
+/** Welcome's three ways to start, as cards: {id, title, subtitle, icon, badge} ('' for no badge). */
+export function welcomeCards(ready = CLOUD_READY) {
+    return [
+        {id: 'local', title: 'Only on this device', subtitle: 'Everything stays here. You can connect later.',
+            icon: 'computer-symbolic', badge: ''},
+        {id: 'cloud', title: 'Ondaero account', subtitle: 'Sign in with e-mail. Sync without your own server.',
+            icon: 'avatar-default-symbolic', badge: ready ? '' : 'Soon'},
+        {id: 'selfHost', title: 'Your own server', subtitle: 'Self-host: Ondaero Hub at home, on a Raspberry Pi or NAS.',
+            icon: 'network-server-symbolic', badge: 'Self-host'},
+    ];
+}
+
+/** Your own server's two cards: a hub already running, or one to install. */
+export function selfHostCards() {
+    return [
+        {id: 'connect', title: 'Connect to my server', subtitle: 'The hub is already running at home or at work.',
+            icon: 'network-workgroup-symbolic', badge: ''},
+        {id: 'install', title: 'Install a new server', subtitle: 'Step-by-step guide: Docker, Raspberry Pi or NAS.',
+            icon: 'system-software-install-symbolic', badge: ''},
+    ];
+}
