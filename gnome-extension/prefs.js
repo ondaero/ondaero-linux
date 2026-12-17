@@ -21,6 +21,8 @@ import {CARD_PAGES} from './src/homeRules.js';
 import {PROVIDER_ORDER, moveAmong, movePage, pageOrder, storedOrder} from './src/pageOrder.js';
 import {listenForSuperV} from './src/shortcutRecorder.js';
 import * as WorldClocks from './src/worldClocks.js';
+import * as Onboarding from './src/onboardingPage.js';
+import * as OnboardingRules from './src/onboardingRules.js';
 import {tasksPage} from './src/tasksPage.js';
 import * as Style from './src/prefsStyle.js';
 import {closeAll, onClose} from './src/windowScope.js';
@@ -59,6 +61,9 @@ export default class IslePreferences extends ExtensionPreferences {
         // The pages, built in the language Settings → General → Language says, and built again at once in another
         // (what they left behind taken down first: windowScope.js).
         let pages = [];
+        // Between Tasks and Devices: the Tasks page's line to the hub (the profile, moving tasks after joining), and
+        // Devices drawn again once a hub is joined (onboardingPage.js).
+        const shared = {link: null, listeners: new Set(), hubChanged: null};
         const build = () => {
             // Ondaero's settings in Russian as Language says (ruPatch.js): the window's own process.
             const russian = wanted(languageChoice(settings.get_string('language')));
@@ -68,13 +73,13 @@ export default class IslePreferences extends ExtensionPreferences {
                 patchForSettings();
             // Tasks first: one window for the hub's tasks and Ondaero's settings.
             pages = [
-                tasksPage(window, settings),
+                tasksPage(window, settings, shared),
                 this._islandPage(settings, window),
                 this._pagesPage(settings, window),
                 this._alertsPage(settings),
                 this._voicePage(settings, window),
                 this._usagePage(settings, window),
-                this._devicesPage(window),
+                this._devicesPage(window, settings, shared),
                 this._aboutPage(settings, window),
             ];
             for (const page of pages)
@@ -106,13 +111,24 @@ export default class IslePreferences extends ExtensionPreferences {
             closeAll(window);
             return false;
         });
-        // A page asked for by the island (its Update button: About), once, also while open.
+        // A page asked for by the island, once, also while open: About (its Update button), Welcome (the first time
+        // Ondaero is turned on) or a device asking to join (its notification's Review…), the last two over Devices.
         const showAsked = () => {
             const asked = settings.get_string('prefs-page');
             if (!asked)
                 return false;
             settings.reset('prefs-page');
-            window.visible_page_name = asked;
+            if (asked === 'welcome' || asked.startsWith('approve:')) {
+                window.visible_page_name = 'devices';
+                // A page already over Settings' pages (a task, Welcome, another device) gives way first.
+                window.pop_subpage();
+                if (asked === 'welcome')
+                    Onboarding.openWelcome(window, settings, shared);
+                else
+                    Onboarding.openApproval(window, asked.slice('approve:'.length), shared);
+            } else {
+                window.visible_page_name = asked;
+            }
             return true;
         };
         // Asked while open (perhaps behind other windows): brought forward too.
@@ -124,9 +140,11 @@ export default class IslePreferences extends ExtensionPreferences {
         showAsked();
     }
 
-    // This computer's hub (docs/protocol.md in ondaero-hub): joining one with an invite code, or, with one, a code
-    // for a new device and the devices, each removable, and leaving.
-    _devicesPage(window) {
+    // This computer's hub (docs/protocol.md in ondaero-hub; onboarding-spec.md C1–C11). Not joined: Connect to a hub,
+    // which opens Welcome (onboardingPage.js). Joined: the Profile (name and e-mail, who is signed in where, signing
+    // out), a code and QR for a new device, an invite for a new person, and the devices, each removable.
+    // `shared`: the Tasks page's line to the hub, and what it hears.
+    _devicesPage(window, settings, shared) {
         HubLink.setAppVersion(this.metadata['version-name'] ?? '');
         const page = new Adw.PreferencesPage({title: 'Devices', name: 'devices', icon_name: 'computer-symbolic'});
         let groups = [];
@@ -149,155 +167,218 @@ export default class IslePreferences extends ExtensionPreferences {
             dialog.connect('response', (_dialog, response) => response === 'go' && then());
             dialog.present(window);
         };
+        // What the hub's line says changes these (the profile, the workspaces an invite may add to).
+        let heard = null;
+        const listener = what => {
+            if (what === 'state' || what === 'status')
+                heard?.();
+        };
+        shared.listeners.add(listener);
+        onClose(window, () => shared.listeners.delete(listener));
 
-        // A join on the way (its Gio.Cancellable): one at a time, given up when the window closes or the page is
-        // drawn again.
-        let joining = null;
-        onClose(window, () => {
-            joining?.cancel();
-        });
-
-        const joinPage = () => {
-            joining?.cancel();
-            joining = null;
-            const choices = add(new Adw.PreferencesGroup({title: 'Get started with Ondaero'}));
-            const local = new Adw.ActionRow({title: 'Use this computer only',
-                subtitle: 'No account required. Tasks stay on this computer; after joining a hub, Tasks offers to move them ' +
-                    'there. The island\'s to-dos sync with a hub once joined.'});
-            const localButton = new Gtk.Button({label: 'Open tasks', valign: Gtk.Align.CENTER});
-            localButton.connect('clicked', () => { window.visible_page_name = 'tasks'; });
-            local.add_suffix(localButton);
-            choices.add(local);
-
-            const self = new Adw.ActionRow({title: 'Connect your own Ondaero Hub',
-                subtitle: 'Enter a direct HTTPS address and an invite code.'});
-            const selfButton = new Gtk.Button({label: 'Connect your hub', valign: Gtk.Align.CENTER,
+        const notJoined = () => {
+            const group = add(new Adw.PreferencesGroup({title: 'Hub'}));
+            const row = new Adw.ActionRow({title: 'Not connected to a hub',
+                subtitle: 'Tasks stay on this computer. Connect to a hub to sync your devices.'});
+            const button = new Gtk.Button({label: 'Connect to a hub', valign: Gtk.Align.CENTER,
                 css_classes: ['suggested-action']});
-            self.add_suffix(selfButton);
-            choices.add(self);
-
-            const nearby = new Adw.ActionRow({title: 'Find a hub nearby',
-                subtitle: 'Find a hub on this network with an invite code.'});
-            const nearbyButton = new Gtk.Button({label: 'Find hub', valign: Gtk.Align.CENTER});
-            nearby.add_suffix(nearbyButton);
-            choices.add(nearby);
-            const google = new Adw.ActionRow({title: 'Sign in with Google',
-                subtitle: 'Google sign-in is not configured yet.'});
-            const googleButton = new Gtk.Button({label: 'Unavailable', valign: Gtk.Align.CENTER, sensitive: false});
-            google.add_suffix(googleButton);
-            choices.add(google);
-
-            const group = add(new Adw.PreferencesGroup({title: 'Connect your own Ondaero Hub', visible: false}));
-            const address = new Adw.EntryRow({title: 'HTTPS URL or host:port'});
-            const code = new Adw.EntryRow({title: 'Invite code'});
-            const status = new Adw.ActionRow({title: 'Connection'});
-            const button = new Gtk.Button({label: 'Connect', valign: Gtk.Align.CENTER, css_classes: ['suggested-action']});
-            const back = new Gtk.Button({label: 'Back', valign: Gtk.Align.CENTER});
-            status.add_suffix(back);
-            status.add_suffix(button);
-            group.add(address);
-            group.add(code);
-            group.add(status);
-            let selfHosted = true;
-            const open = own => {
-                selfHosted = own;
-                choices.visible = false;
-                group.visible = true;
-                group.title = own ? 'Connect your own Ondaero Hub' : 'Find a hub nearby';
-                address.visible = own;
-                status.subtitle = own ? 'Enter the direct HTTPS origin, without a path.'
-                    : 'Enter the code from an existing device.';
-            };
-            selfButton.connect('clicked', () => open(true));
-            nearbyButton.connect('clicked', () => open(false));
-            back.connect('clicked', () => {
-                joining?.cancel();
-                joining = null;
-                button.sensitive = true;
-                button.label = 'Connect';
-                group.visible = false;
-                choices.visible = true;
-            });
-            const go = async () => {
-                if (joining)
-                    return;
-                if (selfHosted && !address.text.trim()) {
-                    status.subtitle = 'Enter the address of your hub first';
-                    return;
-                }
-                if (HubLink.normal(code.text).length !== 12) {
-                    status.subtitle = 'Type the 12-letter code first';
-                    return;
-                }
-                const current = new Gio.Cancellable();
-                joining = current;
-                button.sensitive = false;
-                status.subtitle = 'Looking for the hub…';
-                try {
-                    await HubLink.join(code.text, selfHosted ? address.text : '', check => {
-                        status.subtitle = `Waiting for a yes • the other device must show ${check.slice(0, 3)} ${check.slice(3)}`;
-                    }, readDeviceName(), current);
-                    if (joining !== current)
-                        return;
-                    code.text = '';
-                    toast('Joined: this computer syncs with your devices now');
-                    fill();
-                } catch (e) {
-                    if (joining !== current)
-                        return;
-                    status.subtitle = HubLink.PROBLEMS[e.message] ?? HubLink.PROBLEMS.notReached;
-                    button.sensitive = true;
-                    button.label = 'Retry';
-                } finally {
-                    if (joining === current)
-                        joining = null;
-                }
-            };
-            button.connect('clicked', go);
-            code.connect('entry-activated', go);
+            button.connect('clicked', () => Onboarding.openWelcome(window, settings, shared));
+            row.add_suffix(button);
+            group.add(row);
         };
 
-        const hubPage = async hub => {
-            const owner = hub.role !== 'member';
-            const top = add(new Adw.PreferencesGroup({title: 'Your hub'}));
-            const state = new Adw.ActionRow({title: GLib.markup_escape_text(hub.name || 'Ondaero Hub', -1), subtitle: 'Asking the hub\u2026'});
-            top.add(state);
-            if (owner) {
-                const invite = add(new Adw.PreferencesGroup({title: 'Add a device'}));
-                const row = new Adw.ActionRow({title: 'Add a device',
-                    subtitle: 'Shows a code to type on the new device'});
-                const button = new Gtk.Button({label: 'Show code', valign: Gtk.Align.CENTER});
-                row.add_suffix(button);
-                invite.add(row);
-                const shown = new Adw.ActionRow({title: '', subtitle: 'Valid 10 minutes, for one device; you confirm it here',
-                    visible: false, title_selectable: true, css_classes: ['property']});
-                invite.add(shown);
-                button.connect('clicked', async () => {
-                    button.sensitive = false;
-                    const made = await HubLink.invite();
-                    button.sensitive = true;
-                    if (!made) {
-                        toast('The hub did not answer');
-                        return;
-                    }
-                    shown.title = made.code;
-                    shown.visible = true;
-                    button.label = 'New code';
+        // C6: who is signed in where, the name and e-mail (on a hub that changes them), and signing out.
+        const profile = hub => {
+            const group = add(new Adw.PreferencesGroup({title: 'Profile'}));
+            const signedIn = new Adw.ActionRow({subtitle: 'Asking the hub\u2026'});
+            group.add(signedIn);
+            const name = new Adw.EntryRow({title: 'Your name', show_apply_button: true, visible: false});
+            const email = new Adw.EntryRow({title: 'E-mail (optional)', show_apply_button: true, visible: false,
+                input_purpose: Gtk.InputPurpose.EMAIL});
+            group.add(name);
+            group.add(email);
+            // Typed and not saved yet: the hub's word does not write over it.
+            let typed = false;
+            let writing = false;
+            for (const entry of [name, email])
+                entry.connect('changed', () => { typed ||= !writing; });
+            const save = async () => {
+                const link = shared.link;
+                const fields = OnboardingRules.personFields(name.text, email.text);
+                if (fields.error) {
+                    toast(fields.error === 'name' ? 'Enter your name, up to 40 letters'
+                        : 'Check the e-mail, or leave it empty');
+                    return;
+                }
+                const message = OnboardingRules.profileMessage(link?.me, fields, '');
+                if (!message) {
+                    typed = false;
+                    return;
+                }
+                const said = await link.ask(message);
+                if (said.ok)
+                    typed = false;
+                toast(said.ok ? 'Profile saved'
+                    : said.error === 'email_taken' ? 'Someone on this hub already has that e-mail'
+                        : said.error === 'invalid' ? 'Check your name and e-mail'
+                            : 'The hub did not answer. Try again');
+                show();
+            };
+            name.connect('apply', save);
+            email.connect('apply', save);
+            const leave = new Adw.ActionRow({title: 'Sign out of this hub',
+                subtitle: 'The hub keeps its tasks; their copy on this computer is deleted'});
+            const leaveButton = new Gtk.Button({label: 'Sign out\u2026', valign: Gtk.Align.CENTER,
+                css_classes: ['destructive-action']});
+            leaveButton.connect('clicked', () => confirm('Sign out of this hub?',
+                'This computer stops syncing. The hub\u2019s tasks stay on the hub and your other devices, and their ' +
+                'copy on this computer is deleted. Tasks kept on this device stay here.', 'Sign out', async () => {
+                    const me = HubLink.readConfig('device-id.txt').trim();
+                    if (me)
+                        await HubLink.remove(me);
+                    HubLink.forgetHub({discardTasks: true});
+                    shared.link?.connectNow();
+                    fill();
+                }));
+            leave.add_suffix(leaveButton);
+            group.add(leave);
+            // The hub's word: written into the rows, unless what is in them was typed and not saved yet.
+            const show = () => {
+                const link = shared.link;
+                const me = link?.me;
+                Style.asTyped(() => {
+                    signedIn.title = me?.name
+                        ? Style.say('Signed in to %h as %n').replace('%h', hub.name || 'Ondaero Hub').replace('%n', me.name)
+                        : Style.say('Signed in to %h').replace('%h', hub.name || 'Ondaero Hub');
                 });
-            }
+                signedIn.subtitle = link?.online ? (hub.role === 'member' ? 'Connected'
+                    : 'Connected \u2022 you can add and remove devices') : 'Not reached right now';
+                const editable = Boolean(link?.online) && OnboardingRules.profileSupported(me, link.state.caps);
+                name.visible = email.visible = editable;
+                if (editable && !typed) {
+                    writing = true;
+                    name.text = me.name ?? '';
+                    email.text = me.email ?? '';
+                    writing = false;
+                }
+            };
+            return show;
+        };
+
+        // A code and QR for a new device (owners): valid ten minutes, confirmed here.
+        const addDevice = () => {
+            const group = add(new Adw.PreferencesGroup({title: 'Add a device'}));
+            const row = new Adw.ActionRow({title: 'Add a device',
+                subtitle: 'Shows a code and a QR code for the new device'});
+            const button = new Gtk.Button({label: 'Show code', valign: Gtk.Align.CENTER});
+            row.add_suffix(button);
+            group.add(row);
+            let shown = [];
+            button.connect('clicked', async () => {
+                button.sensitive = false;
+                const made = await HubLink.invite();
+                button.sensitive = true;
+                if (!made) {
+                    toast('The hub did not answer. Try again');
+                    return;
+                }
+                for (const old of shown)
+                    group.remove(old);
+                shown = Onboarding.codeRows(window, group, {code: made.code, link: made.link,
+                    note: 'Valid 10 minutes, for one device. You confirm it here'});
+                button.label = 'New code';
+            });
+        };
+
+        // C8: a person invited (hub owners, on a hub that invites people): their device joins as them, no approval.
+        const invitePerson = hub => {
+            const group = add(new Adw.PreferencesGroup({title: 'Invite a person', visible: false,
+                description: 'A code for someone new. Their device joins as them, with no approval.'}));
+            const name = new Adw.EntryRow({title: 'Name'});
+            const email = new Adw.EntryRow({title: 'E-mail (optional)', input_purpose: Gtk.InputPurpose.EMAIL});
+            const workspace = new Adw.ComboRow({title: 'Workspace', subtitle: 'Optional: they join it as an editor',
+                model: new Gtk.StringList()});
+            const create = new Adw.ActionRow({title: ''});
+            const button = new Gtk.Button({label: 'Create invite', valign: Gtk.Align.CENTER,
+                css_classes: ['suggested-action']});
+            create.add_suffix(button);
+            for (const made of [name, email, workspace, create])
+                group.add(made);
+            let spaces = [];
+            let spacesKey = null;
+            let shown = [];
+            button.connect('clicked', async () => {
+                let message;
+                try {
+                    const space = workspace.selected > 0 ? spaces[workspace.selected - 1]?.id : null;
+                    message = OnboardingRules.personInvite(name.text, email.text, space);
+                } catch (e) {
+                    create.title = e.message === 'name' ? 'Enter their name, up to 40 letters'
+                        : 'Check the e-mail, or leave it empty';
+                    return;
+                }
+                button.sensitive = false;
+                create.title = 'Asking the hub\u2026';
+                const said = await shared.link.ask(message);
+                button.sensitive = true;
+                create.title = '';
+                if (!said.ok || !said.result?.code) {
+                    create.title = said.error === 'forbidden' ? 'Only a hub owner can invite people'
+                        : said.error === 'email_taken' ? 'Someone on this hub already has that e-mail'
+                        : said.error === 'invalid' ? 'Check the name and e-mail'
+                            : 'The hub did not answer. Try again';
+                    return;
+                }
+                for (const old of shown)
+                    group.remove(old);
+                const result = said.result;
+                // The hub may not know how it is reached: the link gets this computer's addresses for it.
+                shown = Onboarding.codeRows(window, group, {code: result.code,
+                    link: OnboardingRules.linkWithHosts(result.link, hub.hosts, hub.port),
+                    note: 'Valid 7 days, for one device'});
+                if (result.emailed && message.email) {
+                    const sent = Style.asTyped(() => new Adw.ActionRow({title: Style.say('Sent to %s').replace('%s', message.email),
+                        use_markup: false}));
+                    group.add(sent);
+                    shown.push(sent);
+                }
+                name.text = '';
+                email.text = '';
+            });
+            return () => {
+                const link = shared.link;
+                group.visible = Boolean(link?.online) &&
+                    OnboardingRules.profileSupported(link.me, link.state.caps, 'person_invites');
+                const now = OnboardingRules.invitableSpaces(link?.state.spaces);
+                const key = JSON.stringify(now);
+                if (key === spacesKey)
+                    return;
+                const was = spaces[workspace.selected - 1]?.id;
+                spaces = now;
+                spacesKey = key;
+                workspace.model = Gtk.StringList.new([Style.say('None'), ...spaces.map(space => space.name)]);
+                workspace.selected = Math.max(0, spaces.findIndex(space => space.id === was) + 1);
+            };
+        };
+
+        const devicesList = async hub => {
+            const owner = hub.role !== 'member';
             const list = add(new Adw.PreferencesGroup({title: 'Devices'}));
             const me = HubLink.readConfig('device-id.txt').trim();
             const devices = await HubLink.devices();
-            state.subtitle = devices === null ? 'Not reached right now'
-                : owner ? 'Connected \u2022 you can add and remove devices' : 'Connected \u2022 as a guest device';
+            if (!groups.includes(list))
+                return;
+            if (devices === null)
+                list.add(new Adw.ActionRow({title: 'The hub is not reached right now', subtitle: 'Try again later'}));
             for (const device of (devices ?? []).filter(d => !d.legacy)) {
                 const where = device.id === me ? 'this computer' : device.online ? 'online' : 'offline';
-                const row = new Adw.ActionRow({title: GLib.markup_escape_text(device.name, -1),
-                    subtitle: `${kindName(device.kind)}${device.role === 'owner' ? '' : ' \u2022 guest'} \u2022 ${where}`});
+                const row = Style.asTyped(() => new Adw.ActionRow({title: device.name, use_markup: false,
+                    subtitle: [kindName(device.kind), device.role === 'owner' ? '' : 'member', where].filter(Boolean)
+                        .map(Style.say).join(' \u2022 ')}));
                 if (owner && device.id !== me) {
                     const remove = new Gtk.Button({label: 'Remove\u2026', valign: Gtk.Align.CENTER});
                     remove.connect('clicked', () => confirm('Remove this device?',
-                        'It stops syncing at once; to come back it needs a new code', 'Remove', async () => {
+                        'It stops syncing at once. To come back it needs a new code', 'Remove', async () => {
                             await HubLink.remove(device.id);
                             fill();
                         }));
@@ -305,35 +386,32 @@ export default class IslePreferences extends ExtensionPreferences {
                 }
                 list.add(row);
             }
-            const leave = new Adw.ActionRow({title: 'Leave this hub',
-                subtitle: 'This computer stops syncing; join again with a new code'});
-            const leaveButton = new Gtk.Button({label: 'Leave\u2026', valign: Gtk.Align.CENTER,
-                css_classes: ['destructive-action']});
-            leaveButton.connect('clicked', () => confirm('Leave this hub?',
-                'This computer stops syncing with your other devices, and the hub\'s tasks kept here are deleted', 'Leave',
-                async () => {
-                    if (me)
-                        await HubLink.remove(me);
-                    HubLink.forgetHub({discardTasks: true});
-                    fill();
-                }));
-            leave.add_suffix(leaveButton);
-            list.add(leave);
         };
 
         const fill = () => {
             clear();
+            heard = null;
             const hub = HubLink.loadHub();
             if (hub?.fingerprint) {
-                hubPage(hub);
+                const showProfile = profile(hub);
+                if (hub.role !== 'member')
+                    addDevice();
+                const showInvite = hub.role !== 'member' ? invitePerson(hub) : null;
+                heard = () => {
+                    showProfile();
+                    showInvite?.();
+                };
+                heard();
+                devicesList(hub);
             } else if (hub) {
                 const group = add(new Adw.PreferencesGroup({title: 'Moving to the new hub'}));
                 group.add(new Adw.ActionRow({title: 'Connecting securely\u2026',
                     subtitle: 'This computer moves over by itself the next time it reaches the hub'}));
             } else {
-                joinPage();
+                notJoined();
             }
         };
+        shared.hubChanged = fill;
         fill();
         return page;
     }
@@ -381,7 +459,8 @@ export default class IslePreferences extends ExtensionPreferences {
             action: 'Reset',
         }, () => {
             // Not Isle's state: which update was announced, the page asked for, and a focus session's Do Not Disturb.
-            const state = ['update-shown', 'prefs-page', 'focus-dnd-owned', 'focus-dnd-declined'];
+            const state = ['update-shown', 'prefs-page', 'focus-dnd-owned', 'focus-dnd-declined', 'onboarding-done',
+                'welcome-shown'];
             for (const key of settings.settings_schema.list_keys().filter(key => !state.includes(key)))
                 settings.reset(key);
             // The timer's lengths, kept by isled: an empty config is its defaults.
@@ -2672,10 +2751,6 @@ function fillIgnoredApps(group, settings) {
 }
 
 /** This computer's name for the hub's list (device-name.txt, else the host's). */
-function readDeviceName() {
-    return HubLink.readConfig('device-name.txt').trim() || GLib.get_host_name();
-}
-
 function kindName(kind) {
     return {phone: 'Phone', android: 'Phone', tablet: 'Tablet', windows: 'Windows', gnome: 'Linux', linux: 'Linux'}[kind] ??
         'Device';

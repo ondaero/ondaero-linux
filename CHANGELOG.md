@@ -20,11 +20,32 @@ All notable changes to Isle are listed here. The format follows
   open tasks under them, a task with none in the first. Owners and editors add columns from the list's menu, rename
   and delete them from a column's menu (its tasks move to the first other column, asked first), and move a task from
   its menu or its page. A task's change no longer takes it out of its column.
+- **GNOME: Welcome and getting onto a hub.** The first time Ondaero is turned on with no hub, Settings opens on
+  Welcome: Use on this device only, Join a hub, or Set up a new hub (the three steps, with Copy command). Find your
+  hub lists the hubs on the network (a new one marked "New hub — needs setup") or takes an address or a pasted
+  `ondaero://join` link, with the certificate under Advanced. A new hub is set up with its setup code, your name, an
+  optional e-mail and the hub's name; an existing one is joined with a code from another device, an invite's code,
+  or a code by e-mail when the hub sends them. Joined, it asks once whether to move the tasks made before. Settings →
+  Devices → Connect to a hub opens Welcome again. An older hub is joined with its code as before.
+- **GNOME: Profile** at the top of Devices: your name and e-mail (changed on the hub), where you are signed in, and
+  Sign out of this hub, which says what happens to the tasks.
+- **GNOME: choosing whose device it is.** A device asking to join has Review… in its notification (Deny stays):
+  Settings opens on it, with Mine, the people on the hub, or Someone new, then Allow or Deny. A device that comes in
+  by an e-mail code or an invite is told in a short notice.
+- **GNOME: Invite a person** (hub owners): a name, an optional e-mail and workspace give a code, a QR code and a link
+  to copy; the hub e-mails it when it can. Add a device shows a QR code and a link too.
+- **GNOME:** tasks kept on this computer after joining show in an "On this device" list in Tasks, with Move to hub.
 
 ### Changed
 
 - **GNOME:** Settings' Island page is now General, with Language at its top (moved from About). Empty views and
   remove buttons look the same in Tasks and in Settings.
+- **GNOME:** Settings → Devices speaks Russian too, with the words every Ondaero app uses (Deny is «Отклонить»);
+  errors in joining say what to do next.
+
+### Removed
+
+- **GNOME:** the disabled "Sign in with Google" row in Devices.
 
 ## [1.8.6] - 2026-12-15
 

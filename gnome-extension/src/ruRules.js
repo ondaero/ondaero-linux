@@ -907,7 +907,7 @@ const LINES = new Map([
 ],
 [
 "Deny",
-"Запретить"
+"Отклонить"
 ],
 [
 "Description",
@@ -4067,56 +4067,8 @@ const LINES = new Map([
 "Локально"
 ],
 [
-"Get started with Ondaero",
-"Начало работы с Ondaero"
-],
-[
-"Use this computer only",
-"Только этот компьютер"
-],
-[
-"No account required. Tasks stay on this computer; after joining a hub, Tasks offers to move them there. The island's to-dos sync with a hub once joined.",
-"Учётная запись не нужна. Задачи остаются на этом компьютере; после подключения к хабу раздел «Задачи» предложит перенести их туда. Дела острова синхронизируются с хабом после подключения."
-],
-[
 "Open tasks",
 "Открыть задачи"
-],
-[
-"Connect your own Ondaero Hub",
-"Подключить свой Ondaero Hub"
-],
-[
-"Enter a direct HTTPS address and an invite code.",
-"Введите прямой HTTPS-адрес и код приглашения."
-],
-[
-"Connect your hub",
-"Подключить хаб"
-],
-[
-"Find a hub nearby",
-"Найти хаб поблизости"
-],
-[
-"Find a hub on this network with an invite code.",
-"Найти хаб в этой сети по коду приглашения."
-],
-[
-"Find hub",
-"Найти хаб"
-],
-[
-"Sign in with Google",
-"Войти через Google"
-],
-[
-"Google sign-in is not configured yet.",
-"Вход через Google пока не настроен."
-],
-[
-"HTTPS URL or host:port",
-"HTTPS-адрес или хост:порт"
 ],
 [
 "Connection",
@@ -4133,34 +4085,6 @@ const LINES = new Map([
 [
 "Retry",
 "Повторить"
-],
-[
-"Enter the direct HTTPS origin, without a path.",
-"Введите прямой HTTPS-адрес без пути."
-],
-[
-"Enter the code from an existing device.",
-"Введите код с уже подключённого устройства."
-],
-[
-"Enter the address of your hub first",
-"Сначала введите адрес хаба"
-],
-[
-"Looking for the hub…",
-"Ищу хаб…"
-],
-[
-"Use a host or an HTTPS URL without a path, username, or query",
-"Укажите хост или HTTPS-адрес без пути, имени пользователя и параметров"
-],
-[
-"Something else answered there with a different certificate (a reverse proxy?): use the hub's own address and port",
-"По этому адресу ответил другой сервер с другим сертификатом (обратный прокси?): укажите собственный адрес и порт хаба"
-],
-[
-"This computer stops syncing with your other devices, and the hub's tasks kept here are deleted",
-"Компьютер перестанет синхронизироваться с другими устройствами, а сохранённые здесь задачи хаба будут удалены"
 ],
 [
 "General",
@@ -4281,15 +4205,598 @@ const LINES = new Map([
 [
 "No tasks in this column",
 "В этом столбце нет задач"
+],
+[
+"Welcome",
+"Добро пожаловать"
+],
+[
+"Welcome to Ondaero",
+"Добро пожаловать в Ondaero"
+],
+[
+"Tasks, notes and your devices, in sync.",
+"Задачи, заметки и ваши устройства — синхронно."
+],
+[
+"Use on this device only",
+"Только на этом устройстве"
+],
+[
+"Everything stays here. You can connect a hub later.",
+"Всё остаётся здесь. Хаб можно подключить позже."
+],
+[
+"Join a hub",
+"Подключиться к хабу"
+],
+[
+"Sign in to a hub you or your family already use.",
+"Войдите в хаб, которым уже пользуетесь вы или ваша семья."
+],
+[
+"Set up a new hub",
+"Настроить новый хаб"
+],
+[
+"Run Ondaero Hub on a home server, a Raspberry Pi or a NAS.",
+"Запустите Ondaero Hub на домашнем сервере, Raspberry Pi или NAS."
+],
+[
+"On the computer that will be the hub, with Docker installed:",
+"На компьютере, который станет хабом, с установленным Docker:"
+],
+[
+"1. Get Ondaero Hub",
+"1. Скачайте Ondaero Hub"
+],
+[
+"2. Start it",
+"2. Запустите его"
+],
+[
+"3. Find the setup code in its log",
+"3. Найдите код настройки в его журнале"
+],
+[
+"Hub instructions",
+"Инструкция для хаба"
+],
+[
+"Other ways to run it, and updates",
+"Другие способы запуска и обновления"
+],
+[
+"Continue",
+"Продолжить"
+],
+[
+"Is the hub running?",
+"Хаб запущен?"
+],
+[
+"Find your hub",
+"Найдите свой хаб"
+],
+[
+"Hubs on this network are listed here.",
+"Здесь показаны хабы в этой сети."
+],
+[
+"Search again",
+"Искать снова"
+],
+[
+"Enter address",
+"Ввести адрес"
+],
+[
+"A host, host:port or https://host (port 47801 unless you changed it), or a link from another device.",
+"Хост, хост:порт или https://хост (порт 47801, если вы его не меняли) или ссылка с другого устройства."
+],
+[
+"Address or link",
+"Адрес или ссылка"
+],
+[
+"Asking the hub…",
+"Связываюсь с хабом…"
+],
+[
+"This hub is already set up. Sign in to it.",
+"Этот хаб уже настроен. Войдите в него."
+],
+[
+"Enter the hub’s address first",
+"Сначала введите адрес хаба"
+],
+[
+"Looking for hubs…",
+"Ищу хабы…"
+],
+[
+"New hub — needs setup",
+"Новый хаб — нужна настройка"
+],
+[
+"No hub answered on this network",
+"В этой сети не ответил ни один хаб"
+],
+[
+"Enter its address below, or search again",
+"Введите его адрес ниже или поищите снова"
+],
+[
+"Advanced",
+"Дополнительно"
+],
+[
+"For checking that this is your hub",
+"Чтобы проверить, что это ваш хаб"
+],
+[
+"Certificate fingerprint",
+"Отпечаток сертификата"
+],
+[
+"The setup code is shown in the hub’s log: docker compose logs hub",
+"Код настройки показан в журнале хаба: docker compose logs hub"
+],
+[
+"Setup code",
+"Код настройки"
+],
+[
+"Your name",
+"Ваше имя"
+],
+[
+"E-mail (optional)",
+"E-mail (необязательно)"
+],
+[
+"E-mail",
+"E-mail"
+],
+[
+"Hub name",
+"Имя хаба"
+],
+[
+"Set up",
+"Настроить"
+],
+[
+"Type the 12-letter setup code",
+"Введите 12-значный код настройки"
+],
+[
+"Enter your name, up to 40 letters",
+"Введите имя, не длиннее 40 символов"
+],
+[
+"Enter their name, up to 40 letters",
+"Введите имя, не длиннее 40 символов"
+],
+[
+"Check the e-mail, or leave it empty",
+"Проверьте e-mail или оставьте поле пустым"
+],
+[
+"Check the e-mail",
+"Проверьте e-mail"
+],
+[
+"Setting up the hub…",
+"Настраиваю хаб…"
+],
+[
+"Code from another device",
+"Код с другого устройства"
+],
+[
+"On a device already connected, open Devices → Add a device.",
+"На уже подключённом устройстве откройте «Устройства» → «Добавить устройство»."
+],
+[
+"Code by e-mail",
+"Код по e-mail"
+],
+[
+"A code sent to the e-mail of your profile on this hub.",
+"Код придёт на e-mail вашего профиля на этом хабе."
+],
+[
+"I was invited",
+"Меня пригласили"
+],
+[
+"The code from your invite e-mail, or from the person who invited you.",
+"Код из письма-приглашения или от человека, который вас пригласил."
+],
+[
+"Type the code from your invite, or paste its link.",
+"Введите код из приглашения или вставьте его ссылку."
+],
+[
+"On a device already connected, open Devices → Add a device. Type the 12-letter code it shows, or paste its link.",
+"На уже подключённом устройстве откройте «Устройства» → «Добавить устройство». Введите показанный 12-значный код или вставьте ссылку."
+],
+[
+"Code or link",
+"Код или ссылка"
+],
+[
+"Type the 12-letter code, or paste the link",
+"Введите 12-значный код или вставьте ссылку"
+],
+[
+"Joining…",
+"Подключаюсь…"
+],
+[
+"Send code",
+"Отправить код"
+],
+[
+"Send again",
+"Отправить снова"
+],
+[
+"Sending…",
+"Отправляю…"
+],
+[
+"If this e-mail belongs to someone on this hub, a code is on its way",
+"Если этот e-mail есть у кого-то на этом хабе, код уже в пути"
+],
+[
+"Type the 8-letter code from the e-mail",
+"Введите 8-значный код из письма"
+],
+[
+"Signing in…",
+"Вхожу…"
+],
+[
+"Connected to %s.",
+"Подключено к %s."
+],
+[
+"This computer syncs with your other devices now.",
+"Теперь этот компьютер синхронизируется с другими вашими устройствами."
+],
+[
+"Move 1 task from this device to the hub?",
+"Перенести 1 задачу с этого устройства на хаб?"
+],
+[
+"Keep leaves them on this computer, in the On this device list of Tasks.",
+"«Оставить» сохранит их на этом компьютере, в списке «На этом устройстве» раздела «Задачи»."
+],
+[
+"Keep on this device",
+"Оставить на этом устройстве"
+],
+[
+"Move",
+"Перенести"
+],
+[
+"No list on the hub takes them. Move them later from Tasks",
+"На хабе нет подходящего списка. Перенесите их позже из «Задач»"
+],
+[
+"On this device",
+"На этом устройстве"
+],
+[
+"Made before joining; on this computer only until you move them to the hub",
+"Созданы до подключения; только на этом компьютере, пока вы не перенесёте их на хаб"
+],
+[
+"Link",
+"Ссылка"
+],
+[
+"This device is no longer waiting. Ask it to try again",
+"Это устройство больше не ждёт. Попросите повторить попытку"
+],
+[
+"New device",
+"Новое устройство"
+],
+[
+"%s wants to join. It shows %c.",
+"%s хочет подключиться. На нём показано %c."
+],
+[
+"Allow it only if the number on it is the same.",
+"Разрешайте, только если число на нём совпадает."
+],
+[
+"Whose device is it?",
+"Чьё это устройство?"
+],
+[
+"Mine",
+"Моё"
+],
+[
+"Someone new…",
+"Новый человек…"
+],
+[
+"Type the new person’s name",
+"Введите имя нового человека"
+],
+[
+"Telling the hub…",
+"Сообщаю хабу…"
+],
+[
+"Allowed: the new device joins now",
+"Разрешено: новое устройство подключается"
+],
+[
+"Denied",
+"Отклонено"
+],
+[
+"That person is no longer on the hub. Choose another",
+"Этого человека больше нет на хабе. Выберите другого"
+],
+[
+"Only an owner device can allow this",
+"Разрешить может только устройство владельца"
+],
+[
+"The hub did not answer. Try again",
+"Хаб не ответил. Попробуйте снова"
+],
+[
+"Review…",
+"Проверить…"
+],
+[
+"Hub",
+"Хаб"
+],
+[
+"Not connected to a hub",
+"Нет подключения к хабу"
+],
+[
+"Tasks stay on this computer. Connect to a hub to sync your devices.",
+"Задачи остаются на этом компьютере. Подключитесь к хабу, чтобы синхронизировать устройства."
+],
+[
+"Connect to a hub",
+"Подключиться к хабу"
+],
+[
+"Profile",
+"Профиль"
+],
+[
+"Profile saved",
+"Профиль сохранён"
+],
+[
+"Someone on this hub already has that e-mail",
+"Этот e-mail уже есть у кого-то на этом хабе"
+],
+[
+"Check your name and e-mail",
+"Проверьте имя и e-mail"
+],
+[
+"Check the name and e-mail",
+"Проверьте имя и e-mail"
+],
+[
+"Signed in to %h as %n",
+"Вход в %h выполнен как %n"
+],
+[
+"Signed in to %h",
+"Вход в %h выполнен"
+],
+[
+"Connected • you can add and remove devices",
+"Подключено • можно добавлять и удалять устройства"
+],
+[
+"Not reached right now",
+"Сейчас недоступен"
+],
+[
+"Sign out of this hub",
+"Выйти из этого хаба"
+],
+[
+"The hub keeps its tasks; their copy on this computer is deleted",
+"Задачи остаются на хабе; их копия на этом компьютере удаляется"
+],
+[
+"Sign out…",
+"Выйти…"
+],
+[
+"Sign out of this hub?",
+"Выйти из этого хаба?"
+],
+[
+"This computer stops syncing. The hub’s tasks stay on the hub and your other devices, and their copy on this computer is deleted. Tasks kept on this device stay here.",
+"Компьютер перестанет синхронизироваться. Задачи хаба останутся на хабе и других ваших устройствах, а их копия на этом компьютере будет удалена. Задачи, сохранённые на этом устройстве, останутся здесь."
+],
+[
+"Sign out",
+"Выйти"
+],
+[
+"Add a device",
+"Добавить устройство"
+],
+[
+"Shows a code and a QR code for the new device",
+"Показывает код и QR-код для нового устройства"
+],
+[
+"Show code",
+"Показать код"
+],
+[
+"New code",
+"Новый код"
+],
+[
+"Valid 10 minutes, for one device. You confirm it here",
+"Действует 10 минут, для одного устройства. Подтверждение — здесь"
+],
+[
+"Invite a person",
+"Пригласить человека"
+],
+[
+"A code for someone new. Their device joins as them, with no approval.",
+"Код для нового человека. Его устройство подключится от его имени, без подтверждения."
+],
+[
+"Optional: they join it as an editor",
+"Необязательно: человек войдёт в него как редактор"
+],
+[
+"Create invite",
+"Создать приглашение"
+],
+[
+"Only a hub owner can invite people",
+"Приглашать людей может только владелец хаба"
+],
+[
+"Valid 7 days, for one device",
+"Действует 7 дней, для одного устройства"
+],
+[
+"Sent to %s",
+"Отправлено на %s"
+],
+[
+"The hub is not reached right now",
+"Хаб сейчас недоступен"
+],
+[
+"Try again later",
+"Попробуйте позже"
+],
+[
+"Remove this device?",
+"Удалить это устройство?"
+],
+[
+"Remove…",
+"Удалить…"
+],
+[
+"It stops syncing at once. To come back it needs a new code",
+"Оно сразу перестанет синхронизироваться. Чтобы вернуться, ему понадобится новый код"
+],
+[
+"member",
+"участник"
+],
+[
+"this computer",
+"этот компьютер"
+],
+[
+"online",
+"в сети"
+],
+[
+"offline",
+"не в сети"
+],
+[
+"Device",
+"Устройство"
+],
+[
+"Tablet",
+"Планшет"
+],
+[
+"Moving to the new hub",
+"Переход на новый хаб"
+],
+[
+"Connecting securely…",
+"Безопасное подключение…"
+],
+[
+"This computer moves over by itself the next time it reaches the hub",
+"Компьютер перейдёт сам, когда в следующий раз свяжется с хабом"
+],
+[
+"No hub answered on this network. Enter its address instead",
+"В этой сети не ответил ни один хаб. Введите его адрес"
+],
+[
+"Enter a host, host:port or https://host",
+"Введите хост, хост:порт или https://хост"
+],
+[
+"The hub did not answer. Check the address and that the hub is running",
+"Хаб не ответил. Проверьте адрес и что хаб запущен"
+],
+[
+"Something else answered at that address (a reverse proxy?). Use the hub's own address and port",
+"По этому адресу ответил кто-то другой (обратный прокси?). Укажите собственный адрес и порт хаба"
+],
+[
+"This link is for another hub. Choose that hub, or get a link for this one",
+"Эта ссылка для другого хаба. Выберите тот хаб или получите ссылку для этого"
+],
+[
+"That code is wrong or has expired. Get a new one and try again",
+"Код неверный или устарел. Получите новый и попробуйте снова"
+],
+[
+"Too many wrong codes. Wait a few minutes and try again",
+"Слишком много неверных кодов. Подождите несколько минут и попробуйте снова"
+],
+[
+"The other device said no. Ask whoever has it, then try again",
+"Другое устройство отказало. Спросите его владельца и попробуйте снова"
+],
+[
+"Nobody answered in time. Try again with a new code",
+"Никто не ответил вовремя. Попробуйте снова с новым кодом"
+],
+[
+"This hub is already set up — sign in instead",
+"Этот хаб уже настроен — войдите в него"
+],
+[
+"This hub does not send codes by e-mail. Use a code from another device",
+"Этот хаб не отправляет коды по e-mail. Используйте код с другого устройства"
 ]
 ]);
 
 /** Lines with a number and a name inside, each made Russian whole. */
 const PATTERNS = [
+    [/^Move (\d+) tasks from this device to the hub\?$/, (_m, n) => `Перенести на хаб задачи с этого устройства (${n})?`],
+    [/^Confirm on your other device: it shows (.*)$/, (_m, check) => `Подтвердите на другом устройстве: на нём показано ${check}`],
+    [/^It shows ([\d ]+)\. Allow it only if the number on it is the same\.$/, (_m, check) => `На нём показано ${check}. Разрешайте, только если число совпадает.`],
+    [/^(.+) wants to join$/, (_m, name) => `${name} хочет подключиться`],
+    [/^New device: (.+)$/, (_m, name) => `Новое устройство: ${name}`],
+    [/^As (.+), with a code by e-mail$/, (_m, name) => `Как ${name}, по коду из e-mail`],
+    [/^As (.+), with an invite$/, (_m, name) => `Как ${name}, по приглашению`],
     [/^Its (\d+) tasks? moves? to “(.*)”$/, (_m, n, name) => `Задачи из него (${n}) перейдут в «${name}»`],
 ];
 
-const STARTS = [["Delete the column ", "Удалить столбец "], ["Tasks deleted with it: ", "Вместе с ним удалятся задачи: "], ["Tasks deleted: ", "Удалено задач: "], ["Delete the list ", "Удалить список "], ["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
+const STARTS = [["On this device: ", "На этом устройстве: "], ["Delete the column ", "Удалить столбец "], ["Tasks deleted with it: ", "Вместе с ним удалятся задачи: "], ["Tasks deleted: ", "Удалено задач: "], ["Delete the list ", "Удалить список "], ["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
 
 const DATE_WORDS = new Map([["AM", "AM"], ["APRIL", "АПРЕЛЬ"], ["AUGUST", "АВГУСТ"], ["Apr", "апр"], ["April", "Апрель"], ["Aug", "авг"], ["August", "Август"], ["DECEMBER", "ДЕКАБРЬ"], ["Dec", "дек"], ["December", "Декабрь"], ["FEBRUARY", "ФЕВРАЛЬ"], ["Feb", "фев"], ["February", "Февраль"], ["Fri", "Пт"], ["Friday", "Пятница"], ["JANUARY", "ЯНВАРЬ"], ["JULY", "ИЮЛЬ"], ["JUNE", "ИЮНЬ"], ["Jan", "янв"], ["January", "Январь"], ["Jul", "июл"], ["July", "Июль"], ["Jun", "июн"], ["June", "Июнь"], ["MARCH", "МАРТ"], ["MAY", "МАЙ"], ["Mar", "мар"], ["March", "Март"], ["May", "мая"], ["Mon", "Пн"], ["Monday", "Понедельник"], ["NOVEMBER", "НОЯБРЬ"], ["Nov", "ноя"], ["November", "Ноябрь"], ["OCTOBER", "ОКТЯБРЬ"], ["Oct", "окт"], ["October", "Октябрь"], ["PM", "PM"], ["SEPTEMBER", "СЕНТЯБРЬ"], ["Sat", "Сб"], ["Saturday", "Суббота"], ["Sep", "сен"], ["September", "Сентябрь"], ["Sun", "Вс"], ["Sunday", "Воскресенье"], ["Thu", "Чт"], ["Thursday", "Четверг"], ["Today", "Сегодня"], ["Tue", "Вт"], ["Tuesday", "Вторник"], ["Wed", "Ср"], ["Wednesday", "Среда"]]);
 

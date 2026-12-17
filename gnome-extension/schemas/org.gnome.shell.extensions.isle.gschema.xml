@@ -163,7 +163,15 @@
     <key name="prefs-page" type="s">
       <default>''</default>
       <summary>The Settings page to open on next, once</summary>
-      <description>The island's Update button sets it to show About, where the update is.</description>
+      <description>The island's Update button sets it to show About, where the update is; "welcome" opens Welcome over Devices, "approve:ID" the approval page of a device asking to join.</description>
+    </key>
+    <key name="onboarding-done" type="b">
+      <default>false</default>
+      <summary>A choice was made on Welcome: this computer only, or a hub joined or set up</summary>
+    </key>
+    <key name="welcome-shown" type="b">
+      <default>false</default>
+      <summary>Settings has opened on Welcome by itself once, the first time Ondaero was turned on</summary>
     </key>
     <key name="tasks-opens-on" type="s">
       <choices>
