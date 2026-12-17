@@ -2,9 +2,10 @@
 
 // The Tasks window's own line to the hub (ondaero-hub docs/protocol.md): a second socket with this computer's device
 // token, beside the island's (the hub keeps every socket of a device). It sends no hello, so the commands this
-// computer runs stay the island's to say. What it knows is kept in ~/.config/isle/tasks-cache.json with the changes
-// the hub has not confirmed: the window opens with them offline and sends them once the hub is reached. Files go
-// over HTTP with the same token. Settings' process only: nothing of GNOME Shell's.
+// computer runs stay the island's to say. What it knows is kept in ~/.config/isle, a file for each hub
+// (HubLink.taskCacheFile), with the changes the hub has not confirmed: the window opens with them offline and sends
+// them once the hub is reached. Files go over HTTP with the same token. Settings' process only: nothing of GNOME
+// Shell's.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -13,8 +14,6 @@ import Soup from 'gi://Soup?version=3.0';
 import * as HubLink from './hubLink.js';
 import * as Rules from './taskRules.js';
 
-const CACHE = 'tasks-cache.json';
-const LOCAL_CACHE = 'tasks-local.json';
 const RETRY_SECONDS = 5;
 
 /** A UUID, as the hub's ids are. */
@@ -28,7 +27,7 @@ export class TasksLink {
         this._onChange = onChange;
         const hub = HubLink.loadHub();
         this._local = !hub;
-        this._cache = this._cacheName(hub);
+        this._cache = HubLink.taskCacheFile(hub);
         this.state = this._loadState();
         this.state.online = false;
         // This connection's plan_list asked (its request id), whether it was answered, and the plan_set on the way
@@ -52,12 +51,6 @@ export class TasksLink {
             this._connect();
             return GLib.SOURCE_REMOVE;
         });
-    }
-
-    _cacheName(hub) {
-        if (!hub)
-            return LOCAL_CACHE;
-        return /^[a-f0-9-]{36}$/i.test(hub.taskCache ?? '') ? `tasks-${hub.taskCache}.json` : CACHE;
     }
 
     _loadState() {
@@ -304,9 +297,14 @@ export class TasksLink {
     _connect() {
         const hub = HubLink.loadHub();
         const local = !hub;
-        const cache = this._cacheName(hub);
+        const cache = HubLink.taskCacheFile(hub);
         if (cache !== this._cache) {
-            this._saveNow();
+            // Another hub, or none: what was kept went within a moment of each change (and a hub left is not
+            // written again).
+            if (this._saveSource) {
+                GLib.source_remove(this._saveSource);
+                this._saveSource = 0;
+            }
             this._local = local;
             this._cache = cache;
             this.state = this._loadState();
@@ -485,6 +483,9 @@ export class TasksLink {
     }
 
     _saveNow() {
+        // The hub left (its file taken away with it) or changed since: this state is no longer kept anywhere.
+        if (HubLink.taskCacheFile(HubLink.loadHub()) !== this._cache)
+            return;
         const {comments: _thread, online: _o, ...kept} = this.state;
         HubLink.writeConfig(this._cache, JSON.stringify(kept));
     }

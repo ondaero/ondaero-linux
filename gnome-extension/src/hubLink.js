@@ -80,8 +80,52 @@ export function saveHub(hub) {
     writeConfig('hub.json', JSON.stringify(hub, null, 2));
 }
 
-/** Out of this computer: its token and its hub. It joins again with a new code. */
-export function forgetHub() {
+/** Hubs this computer was with, by fingerprint: the name of their task cache ("" for tasks-cache.json). */
+const TASK_CACHES = 'task-caches.json';
+
+function taskCaches() {
+    try {
+        const known = JSON.parse(readConfig(TASK_CACHES) || '{}');
+        return known && typeof known === 'object' && !Array.isArray(known) ? known : {};
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * The file the Tasks window keeps `hub`'s tasks in (tasksLink.js): its own for each hub joined since there was more
+ * than one, tasks-cache.json for one joined before, tasks-local.json with none.
+ */
+export function taskCacheFile(hub) {
+    if (!hub)
+        return 'tasks-local.json';
+    return /^[a-f0-9-]{36}$/i.test(hub.taskCache ?? '') ? `tasks-${hub.taskCache}.json` : 'tasks-cache.json';
+}
+
+/** The task cache for the hub with `fingerprint`: the one it had here (its changes not sent yet still go), else new. */
+function taskCacheFor(fingerprint) {
+    const old = loadHub();
+    if (old?.fingerprint && old.fingerprint === fingerprint)
+        return old.taskCache ?? '';
+    return taskCaches()[fingerprint] ?? GLib.uuid_string_random();
+}
+
+/**
+ * Out of this computer: its token and its hub. It joins again with a new code. Leaving (`discardTasks`) takes the
+ * hub's tasks kept here too; the hub removing this computer keeps them, for when it joins the same hub again.
+ */
+export function forgetHub({discardTasks = false} = {}) {
+    const hub = loadHub();
+    if (hub?.fingerprint) {
+        const caches = taskCaches();
+        if (discardTasks) {
+            removeConfig(taskCacheFile(hub));
+            delete caches[hub.fingerprint];
+        } else {
+            caches[hub.fingerprint] = hub.taskCache ?? '';
+        }
+        writeConfig(TASK_CACHES, JSON.stringify(caches));
+    }
     for (const name of ['hub.json', 'hub.txt', 'sync-token.txt', 'device-id.txt'])
         removeConfig(name);
 }
@@ -307,8 +351,9 @@ async function joinAt(code, host, port, onCheck, name, cancellable) {
         if (cancellable?.is_cancelled())
             throw new Error('cancelled');
         if (answer.status === 200 && answer.json?.status === 'approved' && answer.json.token) {
+            const taskCache = taskCacheFor(fingerprint);
             const hub = {hosts: [host], port, fingerprint, name: answer.json.server?.name ?? 'Ondaero Hub',
-                role: answer.json.device?.role ?? 'member', taskCache: GLib.uuid_string_random()};
+                role: answer.json.device?.role ?? 'member', ...taskCache ? {taskCache} : {}};
             writeConfig('sync-token.txt', answer.json.token);
             saveHub(hub);
             return hub;

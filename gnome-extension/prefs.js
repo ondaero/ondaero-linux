@@ -260,10 +260,11 @@ export default class IslePreferences extends ExtensionPreferences {
             const leaveButton = new Gtk.Button({label: 'Leave\u2026', valign: Gtk.Align.CENTER,
                 css_classes: ['destructive-action']});
             leaveButton.connect('clicked', () => confirm('Leave this hub?',
-                'This computer stops syncing with your other devices', 'Leave', async () => {
+                'This computer stops syncing with your other devices, and the hub\'s tasks kept here are deleted', 'Leave',
+                async () => {
                     if (me)
                         await HubLink.remove(me);
-                    HubLink.forgetHub();
+                    HubLink.forgetHub({discardTasks: true});
                     fill();
                 }));
             leave.add_suffix(leaveButton);
