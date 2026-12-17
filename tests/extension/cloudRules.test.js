@@ -37,9 +37,12 @@ test('the cloud is Ondaero\'s unless Settings names another; it opens with the b
     assert.equal(C.cloudReady('not a url at all'), false);
 });
 
-test('the proof is bound to the address reached; over plain http to this computer, to the hub\'s own', () => {
+test('the proof is bound to the hub\'s own url when it is the address reached; never to another', () => {
     const real = C.parseCloudUrl('hub.ondaero.com');
     assert.equal(C.proofBinding(real, 'https://evil.example'), 'https://hub.ondaero.com');
+    assert.equal(C.proofBinding(real, 'https://hub.ondaero.com'), 'https://hub.ondaero.com');
+    assert.equal(C.proofBinding(real, 'https://Hub.Ondaero.com:443/'), 'https://Hub.Ondaero.com:443');
+    assert.equal(C.proofBinding(real, ''), 'https://hub.ondaero.com');
     const local = C.parseCloudUrl('http://localhost:8080');
     assert.equal(C.proofBinding(local, 'https://hub.test.example/'), 'https://hub.test.example');
     assert.equal(C.proofBinding(local, ''), 'http://localhost:8080');
@@ -102,10 +105,15 @@ test('/v1/info of a cloud hub says whether accounts can be made; a self-hosted h
     assert.equal(C.cloudInfo(null), null);
 });
 
-test('asking for a code: sent (the hub never says to whom), too many, busy, or no answer', () => {
+const failed = code => ({error: {code, message: 'words for people'}});
+
+test('asking for a code: sent, sign-up closed, too many, busy, or no answer', () => {
     assert.equal(C.emailCodeOutcome(202), '');
+    assert.equal(C.emailCodeOutcome(403, failed('signup_closed')), 'signupClosed');
+    assert.equal(C.emailCodeOutcome(429, failed('rate_limited')), 'tooManyCodes');
+    assert.equal(C.emailCodeOutcome(503, failed('mail_busy')), 'busy');
     assert.equal(C.emailCodeOutcome(429), 'tooManyCodes');
-    assert.equal(C.emailCodeOutcome(503), 'busy');
+    assert.equal(C.emailCodeOutcome(400), 'invalid');
     assert.equal(C.emailCodeOutcome(404), 'notOffered');
     assert.equal(C.emailCodeOutcome(0), 'cloudNotReached');
     assert.equal(C.emailCodeOutcome(500), 'cloudNotReached');
@@ -117,14 +125,16 @@ test('signing in: in at once, waiting for a yes, or why not', () => {
         recover_after_ms: 1000}), {step: 'waiting', join: 'j', check: '012345', expiresIn: 300, recoverAfterMs: 1000});
     assert.deepEqual(C.signinOutcome(200, {status: 'pending', join: 'j'}),
         {step: 'waiting', join: 'j', check: '', expiresIn: 300, recoverAfterMs: 0});
-    assert.deepEqual(C.signinOutcome(403, null, 'wrong or expired code'), {problem: 'wrongCode'});
-    assert.deepEqual(C.signinOutcome(403, null, 'sign-up is closed'), {problem: 'signupClosed'});
-    assert.deepEqual(C.signinOutcome(403, null, 'this account is disabled'), {problem: 'disabled'});
-    assert.deepEqual(C.signinOutcome(429, null, 'too many wrong codes, wait a few minutes'), {problem: 'tooManyTries'});
-    assert.deepEqual(C.signinOutcome(429, null, 'too many new accounts from here, try again tomorrow'),
-        {problem: 'tooManyAccounts'});
-    assert.deepEqual(C.signinOutcome(409, null, 'this account has as many devices as it may'),
-        {problem: 'tooManyDevices'});
+    assert.deepEqual(C.signinOutcome(403, failed('wrong_code')), {problem: 'wrongCode'});
+    assert.deepEqual(C.signinOutcome(403, failed('signup_closed')), {problem: 'signupClosed'});
+    assert.deepEqual(C.signinOutcome(403, failed('account_disabled')), {problem: 'disabled'});
+    assert.deepEqual(C.signinOutcome(429, failed('rate_limited')), {problem: 'rateLimited'});
+    assert.deepEqual(C.signinOutcome(409, failed('device_limit')), {problem: 'tooManyDevices'});
+    assert.deepEqual(C.signinOutcome(503, failed('mail_busy')), {problem: 'busy'});
+    // The code decides, not the status; plain text (400, 404) by its status.
+    assert.deepEqual(C.signinOutcome(403, failed('device_limit')), {problem: 'tooManyDevices'});
+    assert.deepEqual(C.signinOutcome(403), {problem: 'wrongCode'});
+    assert.deepEqual(C.signinOutcome(400), {problem: 'invalid'});
     assert.deepEqual(C.signinOutcome(503), {problem: 'busy'});
     assert.deepEqual(C.signinOutcome(404), {problem: 'notOffered'});
     assert.deepEqual(C.signinOutcome(0), {problem: 'cloudNotReached'});
@@ -181,4 +191,39 @@ test('Devices on a cloud hub: the account and signing out of this device; nothin
     assert.equal(own.signOut, 'hub');
     assert.equal(C.devicesOffer({hosts: ['h'], role: 'member'}).addDevice, false);
     assert.equal(C.devicesOffer({hosts: ['h'], role: 'owner'}, {person_invites: false}).invitePerson, false);
+});
+
+test('changing a cloud account\'s e-mail: a code to the new address, then the new e-mail, or which field failed', () => {
+    const me = (email, pending) => ({user: {id: 'p', name: 'Ann', email}, scopes: [], spaces: [], today: 'x',
+        ...pending ? {pending: 'email'} : {}});
+    assert.deepEqual(C.emailChangeOutcome(200, me('ann@example.com', true)), {pending: true, email: 'ann@example.com'});
+    assert.deepEqual(C.emailChangeOutcome(200, me('new@example.com')), {pending: false, email: 'new@example.com'});
+    const invalid = field => ({error: {code: 'invalid', message: 'm', field}});
+    assert.deepEqual(C.emailChangeOutcome(422, invalid('email')), {problem: 'emailInvalid'});
+    assert.deepEqual(C.emailChangeOutcome(422, invalid('email_code')), {problem: 'emailCodeWrong'});
+    assert.deepEqual(C.emailChangeOutcome(422, invalid('mail_rate_limit')), {problem: 'mailRateLimit'});
+    assert.deepEqual(C.emailChangeOutcome(422, invalid('mail_failed')), {problem: 'mailFailed'});
+    assert.deepEqual(C.emailChangeOutcome(401, {error: {code: 'unauthorized'}}), {problem: 'notSignedIn'});
+    assert.deepEqual(C.emailChangeOutcome(0, null), {problem: 'cloudNotReached'});
+});
+
+test('deleting a cloud account: the code sent, the account gone, or why not', () => {
+    assert.equal(C.accountDeleteOutcome(200, {sent: true, expires_in: 600}), '');
+    assert.equal(C.accountDeleteOutcome(200, {deleted: true}), '');
+    assert.equal(C.accountDeleteOutcome(409, failed('no_email')), 'noEmail');
+    assert.equal(C.accountDeleteOutcome(429, failed('rate_limited')), 'rateLimited');
+    assert.equal(C.accountDeleteOutcome(503, failed('mail_busy')), 'busy');
+    assert.equal(C.accountDeleteOutcome(403, failed('wrong_code')), 'wrongCode');
+    assert.equal(C.accountDeleteOutcome(401, null), 'notSignedIn');
+    assert.equal(C.accountDeleteOutcome(0, null), 'cloudNotReached');
+    assert.equal(C.errorCode(failed('wrong_code')), 'wrong_code');
+    assert.equal(C.errorCode({error: 'plain'}), '');
+});
+
+test('a cloud hub kept with the proof\'s binding only when the hub writes its address another way', () => {
+    const answer = {person_id: 'p'};
+    assert.equal('binding' in C.cloudRecord({kind: 'cloud', url: 'https://hub.ondaero.com',
+        binding: 'https://hub.ondaero.com'}, answer), false);
+    assert.equal(C.cloudRecord({kind: 'cloud', url: 'https://hub.ondaero.com', binding: 'https://Hub.ondaero.com'},
+        answer).binding, 'https://Hub.ondaero.com');
 });

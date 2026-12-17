@@ -4895,10 +4895,6 @@ const LINES = new Map([
 "Введите код из 6 цифр, отправленный на этот e-mail. Он действует 10 минут."
 ],
 [
-"Registration opens soon: a code comes only if this e-mail already has an Ondaero account.",
-"Регистрация скоро откроется: код придёт, только если у этого e-mail уже есть аккаунт Ondaero."
-],
-[
 "Send a new code",
 "Отправить новый код"
 ],
@@ -4963,10 +4959,6 @@ const LINES = new Map([
 "Этот аккаунт отключён"
 ],
 [
-"Too many new accounts from this network today. Try again tomorrow",
-"Слишком много новых аккаунтов из этой сети за сегодня. Попробуйте завтра"
-],
-[
 "This account has as many devices as it may. Remove one in Settings → Devices on another device",
 "В этом аккаунте уже предельное число устройств. Удалите одно в Настройки → Устройства на другом устройстве"
 ],
@@ -5023,10 +5015,6 @@ const LINES = new Map([
 "Подключено • ваши устройства синхронизируются через него"
 ],
 [
-"The e-mail changes with a code sent to the new address; not here yet",
-"E-mail меняется по коду, отправленному на новый адрес; здесь пока нельзя"
-],
-[
 "Allowed: the new device signs in now",
 "Разрешено: новое устройство входит"
 ],
@@ -5037,6 +5025,82 @@ const LINES = new Map([
 [
 "It stops syncing at once. To come back it signs in again",
 "Синхронизация прекратится сразу. Чтобы вернуться, на нём нужно войти снова"
+],
+[
+"Too many tries from this network. Wait a while and try again",
+"Слишком много попыток из этой сети. Подождите немного и попробуйте снова"
+],
+[
+"This account has no e-mail to send a code to",
+"У этого аккаунта нет e-mail, куда отправить код"
+],
+[
+"This computer is no longer signed in to the account",
+"Этот компьютер больше не входит в аккаунт"
+],
+[
+"Check the e-mail. It may be someone else’s already",
+"Проверьте e-mail. Возможно, он уже чей-то"
+],
+[
+"That code is wrong or has expired. Ask for a new one",
+"Код неверный или устарел. Запросите новый"
+],
+[
+"Too many codes for this address. Wait an hour and try again",
+"Слишком много кодов на этот адрес. Подождите час и попробуйте снова"
+],
+[
+"The code could not be sent. Try again later",
+"Не удалось отправить код. Попробуйте позже"
+],
+[
+"New e-mail",
+"Новый e-mail"
+],
+[
+"Code from the new e-mail",
+"Код из письма на новый e-mail"
+],
+[
+"A code is on its way to the new e-mail",
+"Код отправлен на новый e-mail"
+],
+[
+"E-mail changed",
+"E-mail изменён"
+],
+[
+"Delete account",
+"Удалить аккаунт"
+],
+[
+"The account, its devices, and its tasks no one else shares",
+"Аккаунт, его устройства и задачи, которые больше ни с кем не общие"
+],
+[
+"Delete…",
+"Удалить…"
+],
+[
+"Code to delete the account",
+"Код для удаления аккаунта"
+],
+[
+"Delete your Ondaero account?",
+"Удалить аккаунт Ondaero?"
+],
+[
+"Your account, all its devices and the tasks, lists and files no one else shares are deleted for good. What you wrote in shared workspaces stays, by “Deleted account”. A code is sent to your e-mail to confirm.",
+"Аккаунт, все его устройства и задачи, списки и файлы, которые больше ни с кем не общие, удаляются навсегда. Написанное в общих рабочих пространствах остаётся от имени «Удалённый аккаунт». Для подтверждения на ваш e-mail придёт код."
+],
+[
+"A code is on its way to your e-mail",
+"Код отправлен на ваш e-mail"
+],
+[
+"Account deleted",
+"Аккаунт удалён"
 ]
 ]);
 

@@ -14,8 +14,9 @@ import Soup from 'gi://Soup?version=3.0';
 
 import {parseHubEndpoint} from './hubEndpoint.js';
 import {approvalBody, hubInfo, normal, setupOutcome} from './onboardingRules.js';
-import {CLOUD_PROBLEMS, bindingOf, cloudInfo, cloudRecord, emailCodeOutcome, hubBases, hubCacheKey, hubJoined, isCloud,
-    isLoopback, normalHub, parseCloudUrl, proofBinding, signinBody, signinOutcome} from './cloudRules.js';
+import {CLOUD_PROBLEMS, accountDeleteOutcome, bindingOf, cloudInfo, cloudRecord, emailChangeOutcome, emailCodeOutcome,
+    hubBases, hubCacheKey, hubJoined, isCloud, isLoopback, normalHub, parseCloudUrl, proofBinding, signinBody,
+    signinOutcome} from './cloudRules.js';
 
 export {hubBases, hubJoined, isCloud} from './cloudRules.js';
 
@@ -544,7 +545,7 @@ export async function emailCode(hub, email, cancellable = null) {
     if (answer.status >= 200 && answer.status < 300)
         return;
     if (isCloud(hub))
-        throw new Error(emailCodeOutcome(answer.status));
+        throw new Error(emailCodeOutcome(answer.status, answer.json));
     throw new Error({404: 'notOffered', 405: 'notOffered', 429: 'tooManyTries', 400: 'invalid', 422: 'invalid'}[
         answer.status] ?? 'notReached');
 }
@@ -590,13 +591,55 @@ export async function cloudSignIn(hub, {email, code, recover = false, personName
             personName, recover})});
     if (cancellable?.is_cancelled())
         throw new Error('cancelled');
-    const outcome = signinOutcome(said.status, said.json, said.text);
+    const outcome = signinOutcome(said.status, said.json);
     if (outcome.problem)
         throw new Error(outcome.problem);
     if (outcome.step === 'done')
         return keep(hub, said.json.token, said.json, email);
     onWaiting?.(outcome);
     return awaitJoin(soup, hub, outcome.join, outcome.expiresIn, cancellable, email);
+}
+
+/**
+ * A cloud account's e-mail changed (docs/api.md, Changing the e-mail): `{email}` mails a code to the new address
+ * ({pending: true}), then `{email_code}` (as typed) makes it the account's ({email}). Resolves to
+ * cloudRules.emailChangeOutcome's answer.
+ */
+export async function changeEmail(fields) {
+    const hub = loadHub();
+    if (!isCloud(hub))
+        return {problem: 'notSignedIn'};
+    const said = await requestTo(cloudSession(20), hub, hub.url, 'PATCH', '/api/v1/me', {auth: token(), body: fields});
+    const outcome = emailChangeOutcome(said.status, said.json);
+    if (!outcome.problem && !outcome.pending && outcome.email && outcome.email !== hub.email)
+        saveHub({...hub, email: outcome.email});
+    return outcome;
+}
+
+/** Step one of deleting this cloud account: a code to its address. '' when sent, else a PROBLEMS key. */
+export async function deleteAccountCode() {
+    const hub = loadHub();
+    if (!isCloud(hub))
+        return 'notSignedIn';
+    const said = await requestTo(cloudSession(20), hub, hub.url, 'POST', '/v1/account/delete-code',
+        {auth: token(), body: {}});
+    return accountDeleteOutcome(said.status, said.json);
+}
+
+/**
+ * Step two: the account deleted with the code it was sent (its proof, bound as at sign-in), and this computer out
+ * of it, the account's tasks kept here deleted too. '' when done, else a PROBLEMS key.
+ */
+export async function deleteAccount(code) {
+    const hub = loadHub();
+    if (!isCloud(hub))
+        return 'notSignedIn';
+    const said = await requestTo(cloudSession(20), hub, hub.url, 'POST', '/v1/account/delete',
+        {auth: token(), body: {proof: proof(code, bindingOf(hub))}});
+    const outcome = accountDeleteOutcome(said.status, said.json);
+    if (!outcome)
+        forgetHub({discardTasks: true});
+    return outcome;
 }
 
 /** Each of the hub's addresses in turn until one answers: the first answer. `work(base)` asks one. */

@@ -24,9 +24,15 @@ export const CLOUD_PROBLEMS = {
     busy: 'Ondaero is busy right now. Try again in a few minutes',
     signupClosed: 'Registration opens soon. Until then, use Ondaero on this device or your own server',
     disabled: 'This account is disabled',
-    tooManyAccounts: 'Too many new accounts from this network today. Try again tomorrow',
+    rateLimited: 'Too many tries from this network. Wait a while and try again',
+    noEmail: 'This account has no e-mail to send a code to',
     tooManyDevices: 'This account has as many devices as it may. Remove one in Settings → Devices on another device',
+    notSignedIn: 'This computer is no longer signed in to the account',
     refused: 'Your other device said no. If that was not you, nothing more happens',
+    emailInvalid: 'Check the e-mail. It may be someone else’s already',
+    emailCodeWrong: 'That code is wrong or has expired. Ask for a new one',
+    mailRateLimit: 'Too many codes for this address. Wait an hour and try again',
+    mailFailed: 'The code could not be sent. Try again later',
     unanswered: 'None of your devices allowed it in time. Sign in again to ask once more',
 };
 
@@ -100,18 +106,19 @@ export function cloudReady(override = '', ready = CLOUD_READY) {
 }
 
 /**
- * What the code's proof is bound to (the hub checks it against its public address): the address this computer
- * reached, so a hub in the middle that passes the code on gets a proof good only for itself. Over plain http to this
- * computer (testing: a cloud hub's own address is always https) the hub's own `url` from /v1/info.
+ * What the code's proof is bound to: the hub checks it against its public address, /v1/info's `url` (docs/api.md,
+ * The proof), so that string as the hub gives it, when it is the address this computer reached (written another way,
+ * "https://Hub.example.com:443" being "https://hub.example.com"). One that names another address is not believed: a
+ * hub in the middle passing the code on gets a proof bound to itself, good nowhere else. Over plain http to this
+ * computer (testing: a cloud hub's own address is always https) the hub's `url` as it says.
  */
 export function proofBinding(target, announced = '') {
     if (!target)
         return '';
-    if (!target.secure && isLoopback(target.host)) {
-        const said = String(announced ?? '').trim().replace(/\/+$/, '');
+    const said = String(announced ?? '').trim().replace(/\/+$/, '');
+    if (!target.secure && isLoopback(target.host))
         return said || target.url;
-    }
-    return target.url;
+    return said && parseCloudUrl(said)?.url === target.url ? said : target.url;
 }
 
 /** Whether `hub` (hub.json, or a hub being signed in to) is a cloud one. */
@@ -185,20 +192,46 @@ export function cloudInfo(json) {
     return {name: String(json.name || 'Ondaero'), signup: json.signup !== false, url: String(json.url ?? '')};
 }
 
-/** What an answer to POST /v1/email-code means: '' (sent, or not: the hub never says), or a problem key. */
-export function emailCodeOutcome(status) {
+/** A cloud hub's error code: {"error": {"code"}} (its account requests), or '' (plain text: 400, 401, 404). */
+export function errorCode(json) {
+    const code = json?.error?.code;
+    return typeof code === 'string' ? code : '';
+}
+
+/** The problem key for a cloud hub's error code ('' for one not known here). */
+const CODE_PROBLEMS = {
+    signup_closed: 'signupClosed',
+    wrong_code: 'wrongCode',
+    account_disabled: 'disabled',
+    device_limit: 'tooManyDevices',
+    no_email: 'noEmail',
+    rate_limited: 'rateLimited',
+    mail_busy: 'busy',
+};
+
+/**
+ * What an error answer means: its code's problem (`byCode` first), else by its status alone (`byStatus`; plain
+ * text), else no answer.
+ */
+function problemOf(status, json, byStatus = {}, byCode = {}) {
+    const code = errorCode(json);
+    return byCode[code] ?? CODE_PROBLEMS[code] ??
+        {400: 'invalid', 404: 'notOffered', 405: 'notOffered', ...byStatus}[status] ?? 'cloudNotReached';
+}
+
+/** What an answer to POST /v1/email-code means: '' (sent, or not: the hub never says to whom), or a problem key. */
+export function emailCodeOutcome(status, json = null) {
     if (status >= 200 && status < 300)
         return '';
-    return {400: 'invalid', 404: 'notOffered', 405: 'notOffered', 422: 'invalid', 429: 'tooManyCodes',
-        503: 'busy'}[status] ?? 'cloudNotReached';
+    return problemOf(status, json, {429: 'tooManyCodes', 503: 'busy'}, {rate_limited: 'tooManyCodes'});
 }
 
 /**
  * What an answer to POST /v1/email-signin means: {step: 'done'} (in: the token is in the answer), {step: 'waiting',
- * join, check, expiresIn, recoverAfterMs} (a device of the account says yes first), or {problem}. The hub words its
- * refusals in plain text: sign-up closed and a disabled account are told apart from a wrong code by it.
+ * join, check, expiresIn, recoverAfterMs} (a device of the account says yes first), or {problem} from the error's
+ * code (signup_closed, wrong_code, account_disabled, device_limit, rate_limited, mail_busy).
  */
-export function signinOutcome(status, json, text = '') {
+export function signinOutcome(status, json) {
     if (status === 200 && json?.status === 'approved' && json.token)
         return {step: 'done'};
     if (status === 200 && json?.status === 'pending' && json.join) {
@@ -206,14 +239,35 @@ export function signinOutcome(status, json, text = '') {
             expiresIn: Number(json.expires_in) > 0 ? Number(json.expires_in) : 300,
             recoverAfterMs: Number(json.recover_after_ms) > 0 ? Number(json.recover_after_ms) : 0};
     }
-    const said = String(text ?? '').toLowerCase();
-    if (status === 403)
-        return {problem: said.includes('sign-up is closed') ? 'signupClosed' : said.includes('disabled') ? 'disabled'
-            : 'wrongCode'};
-    if (status === 429)
-        return {problem: said.includes('new accounts') ? 'tooManyAccounts' : 'tooManyTries'};
-    return {problem: {400: 'invalid', 404: 'notOffered', 405: 'notOffered', 409: 'tooManyDevices', 422: 'invalid',
-        503: 'busy'}[status] ?? 'cloudNotReached'};
+    return {problem: problemOf(status, json, {403: 'wrongCode', 409: 'tooManyDevices', 429: 'rateLimited',
+        503: 'busy'})};
+}
+
+/**
+ * What an answer to PATCH /api/v1/me (changing a cloud account's e-mail) means: {pending: true} (a code went to the
+ * new address), {email} (changed, or the same as before), or {problem}: the REST error's `field` (email, email_code,
+ * mail_rate_limit, mail_failed), or none answering.
+ */
+export function emailChangeOutcome(status, json) {
+    if (status === 200 && json?.user) {
+        return json.pending === 'email' ? {pending: true, email: String(json.user.email ?? '')}
+            : {pending: false, email: String(json.user.email ?? '')};
+    }
+    const field = typeof json?.error?.field === 'string' ? json.error.field : '';
+    const problem = {email: 'emailInvalid', email_code: 'emailCodeWrong', mail_rate_limit: 'mailRateLimit',
+        mail_failed: 'mailFailed'}[field];
+    if (problem)
+        return {problem};
+    return {problem: status === 401 || status === 403 ? 'notSignedIn' : 'cloudNotReached'};
+}
+
+/** What an answer to POST /v1/account/delete-code or /v1/account/delete means: '' (done) or a problem key. */
+export function accountDeleteOutcome(status, json) {
+    if (status === 200)
+        return '';
+    if (status === 401)
+        return 'notSignedIn';
+    return problemOf(status, json, {403: 'wrongCode', 409: 'noEmail', 429: 'rateLimited', 503: 'busy'});
 }
 
 /** The body of POST /v1/email-signin. `personName` names a new account (the hub takes the e-mail's start without). */
@@ -250,6 +304,8 @@ export function cloudRecord(hub, answer, email = '', taskCache = '') {
         role: String(answer?.device?.role || 'owner'),
         email: String(email || hub.email || '').toLowerCase(),
         personId: String(answer?.person_id ?? ''),
+        // The proof's binding, when the hub writes its address another way (account deletion proves a code too).
+        ...hub.binding && hub.binding !== hub.url ? {binding: hub.binding} : {},
         ...taskCache ? {taskCache} : {},
     };
 }

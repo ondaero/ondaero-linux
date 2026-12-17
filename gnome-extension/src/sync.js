@@ -33,8 +33,11 @@ const ACCEPTS = ['media', 'volume', 'dnd', 'lock', 'open', 'clip', 'file', 'key'
 const OWNERS_ONLY = new Set(['open', 'clip', 'file', 'key', 'power']);
 /** The hub closes a removed device's line with this. */
 const REMOVED = 4001;
-/** A cloud account deleted or disabled: its devices' sockets close with this. */
-const ACCOUNT_GONE = 4003;
+/**
+ * A cloud account deleted ('account_deleted': this computer is out of it) or disabled ('disabled': the operator may
+ * enable it again, so it stays signed in; its token answers 401 meanwhile).
+ */
+const ACCOUNT_CLOSED = 4003;
 
 /** The Sync running, for the phone's line (phoneHub.js): what to ask the phone, whether to keep quiet. */
 let current = null;
@@ -268,7 +271,8 @@ export class Sync {
         });
         this._send({t: 'hello', platform: HubLink.platform(), app_version: HubLink.appVersion(), accepts: ACCEPTS});
         connection.connect('closed', () => {
-            if ([REMOVED, ACCOUNT_GONE].includes(connection.get_close_code()))
+            const code = connection.get_close_code();
+            if (code === REMOVED || (code === ACCOUNT_CLOSED && connection.get_close_data() === 'account_deleted'))
                 this._removed();
             if (this._connection !== connection)
                 return;

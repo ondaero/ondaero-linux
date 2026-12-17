@@ -328,6 +328,18 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
         form.add(email);
         const {group: end, button, tell} = primaryArea('Continue');
         body.add(end);
+        // Sign-up closed and no account at this address: the other two ways to start, as on the "Soon" page.
+        const closed = new Adw.PreferencesGroup({visible: false});
+        const others = new Gtk.Box({spacing: 12, halign: Gtk.Align.CENTER});
+        const own = new Gtk.Button({label: 'Your own server', css_classes: ['pill']});
+        own.connect('clicked', () => go(selfHost));
+        const here = new Gtk.Button({label: 'Use on this device', css_classes: ['pill']});
+        here.connect('clicked', () => leave('local'));
+        others.append(own);
+        others.append(here);
+        closed.add(others);
+        body.add(closed);
+        email.connect('changed', () => (closed.visible = false));
         const send = async () => {
             if (!R.emailValid(email.text)) {
                 tell('Check the e-mail');
@@ -346,8 +358,10 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
                 tell('');
                 go(cloudCode, hub, address, false);
             } catch (e) {
-                if (current === cancellable)
-                    tell(problem(e));
+                if (current !== cancellable)
+                    return;
+                tell(problem(e));
+                closed.visible = e.message === 'signupClosed';
             }
         };
         button.connect('clicked', send);
@@ -359,13 +373,10 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
     // account's devices (cloudWaiting). `recover`: a new code alone, once the hub allows it (no device to say yes).
     const cloudCode = (hub, address, recover) => {
         const {page, body} = stepPage(recover ? 'Sign in with a new code' : 'Ondaero account');
-        const lines = [recover
+        const line = recover
             ? say('Enter the new 6-digit code sent to this e-mail. It signs this computer in without your other devices.')
-            : say('Enter the 6-digit code sent to this e-mail. It works for 10 minutes.')];
-        // Sign-up closed: the hub mails nothing to an address with no account, and says nothing of it.
-        if (!hub.signup)
-            lines.push(say('Registration opens soon: a code comes only if this e-mail already has an Ondaero account.'));
-        const form = asTyped(() => new Adw.PreferencesGroup({title: address, description: lines.join('\n')}));
+            : say('Enter the 6-digit code sent to this e-mail. It works for 10 minutes.');
+        const form = asTyped(() => new Adw.PreferencesGroup({title: address, description: line}));
         body.add(form);
         const entry = new Adw.EntryRow({title: 'Code', input_purpose: Gtk.InputPurpose.DIGITS});
         form.add(entry);
