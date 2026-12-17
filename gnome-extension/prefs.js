@@ -105,7 +105,17 @@ export default class IslePreferences extends ExtensionPreferences {
             dialog.present(window);
         };
 
+        // A join on the way (its Gio.Cancellable): one at a time, given up when the window closes or the page is
+        // drawn again.
+        let joining = null;
+        window.connect('close-request', () => {
+            joining?.cancel();
+            return false;
+        });
+
         const joinPage = () => {
+            joining?.cancel();
+            joining = null;
             const choices = add(new Adw.PreferencesGroup({title: 'Get started with Ondaero'}));
             const local = new Adw.ActionRow({title: 'Use this computer only',
                 subtitle: 'No account required. Tasks stay on this computer; after joining a hub, Tasks offers to move them ' +
@@ -145,7 +155,6 @@ export default class IslePreferences extends ExtensionPreferences {
             group.add(code);
             group.add(status);
             let selfHosted = true;
-            let request = null;
             const open = own => {
                 selfHosted = own;
                 choices.visible = false;
@@ -158,15 +167,15 @@ export default class IslePreferences extends ExtensionPreferences {
             selfButton.connect('clicked', () => open(true));
             nearbyButton.connect('clicked', () => open(false));
             back.connect('clicked', () => {
-                request?.cancel();
-                request = null;
+                joining?.cancel();
+                joining = null;
                 button.sensitive = true;
                 button.label = 'Connect';
                 group.visible = false;
                 choices.visible = true;
             });
             const go = async () => {
-                if (request)
+                if (joining)
                     return;
                 if (selfHosted && !address.text.trim()) {
                     status.subtitle = 'Enter the address of your hub first';
@@ -177,35 +186,31 @@ export default class IslePreferences extends ExtensionPreferences {
                     return;
                 }
                 const current = new Gio.Cancellable();
-                request = current;
+                joining = current;
                 button.sensitive = false;
                 status.subtitle = 'Looking for the hub…';
                 try {
                     await HubLink.join(code.text, selfHosted ? address.text : '', check => {
                         status.subtitle = `Waiting for a yes • the other device must show ${check.slice(0, 3)} ${check.slice(3)}`;
                     }, readDeviceName(), current);
-                    if (request !== current)
+                    if (joining !== current)
                         return;
                     code.text = '';
                     toast('Joined: this computer syncs with your devices now');
                     fill();
                 } catch (e) {
-                    if (request !== current)
+                    if (joining !== current)
                         return;
                     status.subtitle = HubLink.PROBLEMS[e.message] ?? HubLink.PROBLEMS.notReached;
                     button.sensitive = true;
                     button.label = 'Retry';
                 } finally {
-                    if (request === current)
-                        request = null;
+                    if (joining === current)
+                        joining = null;
                 }
             };
             button.connect('clicked', go);
             code.connect('entry-activated', go);
-            window.connect('close-request', () => {
-                request?.cancel();
-                return false;
-            });
         };
 
         const hubPage = async hub => {
