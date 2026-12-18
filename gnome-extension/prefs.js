@@ -12,6 +12,7 @@ import PangoCairo from 'gi://PangoCairo';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {DesktopAppInfo} from './src/appInfo.js';
+import * as CloudRules from './src/cloudRules.js';
 import * as HubLink from './src/hubLink.js';
 import {Bot, COLORS, NATURAL, SHAPES, paletteFor} from './src/bot.js';
 import {paintRim} from './src/glow.js';
@@ -143,7 +144,9 @@ export default class IslePreferences extends ExtensionPreferences {
 
     // This computer's hub (docs/protocol.md in ondaero-hub; onboarding-spec.md C1–C11). Not joined: Connect to a hub,
     // which opens Welcome (onboardingPage.js). Joined: the Profile (name and e-mail, who is signed in where, signing
-    // out), a code and QR for a new device, an invite for a new person, and the devices, each removable.
+    // out), a code and QR for a new device, an invite for a new person, and the devices, each removable. A cloud
+    // account (cloud-hub-design.md §8): the account's e-mail and name, signing out of this device, a code for a new
+    // device and the account's devices; no hub owner, so nothing of one (cloudRules.devicesOffer).
     // `shared`: the Tasks page's line to the hub, and what it hears.
     _devicesPage(window, settings, shared) {
         HubLink.setAppVersion(this.metadata['version-name'] ?? '');
@@ -188,11 +191,63 @@ export default class IslePreferences extends ExtensionPreferences {
             group.add(row);
         };
 
-        // C6: who is signed in where, the name and e-mail (on a hub that changes them), and signing out.
-        const profile = hub => {
-            const group = add(new Adw.PreferencesGroup({title: 'Profile'}));
+        // C6: who is signed in where, the name and e-mail (on a hub that changes them), and signing out. A cloud
+        // account: its e-mail (changed only with a code to the new address, not here) and signing out of this device.
+        const profile = (hub, offer) => {
+            const cloud = offer.cloud;
+            const group = add(new Adw.PreferencesGroup({title: cloud ? 'Ondaero account' : 'Profile'}));
             const signedIn = new Adw.ActionRow({subtitle: 'Asking the hub\u2026'});
             group.add(signedIn);
+            const account = new Adw.ActionRow({title: 'Account e-mail', subtitle_selectable: true, visible: cloud,
+                css_classes: ['property']});
+            group.add(account);
+            // A cloud account's e-mail changes with a code sent to the new address (docs/api.md, Changing the
+            // e-mail): the new address, then that code.
+            const newEmail = new Adw.EntryRow({title: 'New e-mail', show_apply_button: true, visible: false,
+                input_purpose: Gtk.InputPurpose.EMAIL});
+            const emailCode = new Adw.EntryRow({title: 'Code from the new e-mail', show_apply_button: true,
+                visible: false, input_purpose: Gtk.InputPurpose.DIGITS});
+            group.add(newEmail);
+            group.add(emailCode);
+            const said = outcome => HubLink.PROBLEMS[outcome.problem] ?? HubLink.PROBLEMS.cloudNotReached;
+            newEmail.connect('apply', async () => {
+                if (!OnboardingRules.emailValid(newEmail.text)) {
+                    toast('Check the e-mail');
+                    return;
+                }
+                newEmail.sensitive = false;
+                const outcome = await HubLink.changeEmail({email: newEmail.text.trim().toLowerCase()});
+                newEmail.sensitive = true;
+                if (outcome.problem) {
+                    toast(said(outcome));
+                } else if (outcome.pending) {
+                    emailCode.visible = true;
+                    emailCode.grab_focus();
+                    toast('A code is on its way to the new e-mail');
+                } else {
+                    newEmail.text = '';
+                    show();
+                }
+            });
+            emailCode.connect('apply', async () => {
+                const code = CloudRules.sixDigits(emailCode.text);
+                if (!code) {
+                    toast('Type the 6-digit code from the e-mail');
+                    return;
+                }
+                emailCode.sensitive = false;
+                const outcome = await HubLink.changeEmail({email_code: code});
+                emailCode.sensitive = true;
+                if (outcome.problem) {
+                    toast(said(outcome));
+                    return;
+                }
+                newEmail.text = '';
+                emailCode.text = '';
+                emailCode.visible = false;
+                toast('E-mail changed');
+                fill();
+            });
             const name = new Adw.EntryRow({title: 'Your name', show_apply_button: true, visible: false});
             const email = new Adw.EntryRow({title: 'E-mail (optional)', show_apply_button: true, visible: false,
                 input_purpose: Gtk.InputPurpose.EMAIL});
@@ -205,7 +260,8 @@ export default class IslePreferences extends ExtensionPreferences {
                 entry.connect('changed', () => { typed ||= !writing; });
             const save = async () => {
                 const link = shared.link;
-                const fields = OnboardingRules.personFields(name.text, email.text);
+                // A cloud account's e-mail stays as it is here: only the name changes.
+                const fields = OnboardingRules.personFields(name.text, cloud ? link?.me?.email ?? '' : email.text);
                 if (fields.error) {
                     toast(fields.error === 'name' ? 'Enter your name, up to 40 letters'
                         : 'Check the e-mail, or leave it empty');
@@ -227,13 +283,17 @@ export default class IslePreferences extends ExtensionPreferences {
             };
             name.connect('apply', save);
             email.connect('apply', save);
-            const leave = new Adw.ActionRow({title: 'Sign out of this hub',
-                subtitle: 'The hub keeps its tasks; their copy on this computer is deleted'});
+            const leave = new Adw.ActionRow(offer.signOut === 'device' ? {title: 'Sign out of this device',
+                subtitle: 'Your account and its tasks stay; their copy on this computer is deleted'}
+                : {title: 'Sign out of this hub', subtitle: 'The hub keeps its tasks; their copy on this computer is deleted'});
             const leaveButton = new Gtk.Button({label: 'Sign out\u2026', valign: Gtk.Align.CENTER,
                 css_classes: ['destructive-action']});
-            leaveButton.connect('clicked', () => confirm('Sign out of this hub?',
-                'This computer stops syncing. The hub\u2019s tasks stay on the hub and your other devices, and their ' +
-                'copy on this computer is deleted. Tasks kept on this device stay here.', 'Sign out', async () => {
+            const [question, words] = offer.signOut === 'device' ? ['Sign out of this device?',
+                'This computer leaves your Ondaero account and stops syncing. Your tasks stay in the account and on ' +
+                'your other devices, and their copy on this computer is deleted. Tasks kept on this device stay here.']
+                : ['Sign out of this hub?', 'This computer stops syncing. The hub\u2019s tasks stay on the hub and your ' +
+                    'other devices, and their copy on this computer is deleted. Tasks kept on this device stay here.'];
+            leaveButton.connect('clicked', () => confirm(question, words, 'Sign out', async () => {
                     const me = HubLink.readConfig('device-id.txt').trim();
                     if (me)
                         await HubLink.remove(me);
@@ -243,19 +303,71 @@ export default class IslePreferences extends ExtensionPreferences {
                 }));
             leave.add_suffix(leaveButton);
             group.add(leave);
+            // Deleting a cloud account: a code to its e-mail first, then that code.
+            const remove = new Adw.ActionRow({title: 'Delete account', visible: cloud,
+                subtitle: 'The account, its devices, and its tasks no one else shares'});
+            const removeButton = new Gtk.Button({label: 'Delete\u2026', valign: Gtk.Align.CENTER,
+                css_classes: ['destructive-action']});
+            remove.add_suffix(removeButton);
+            group.add(remove);
+            const removeCode = new Adw.EntryRow({title: 'Code to delete the account', show_apply_button: true,
+                visible: false, input_purpose: Gtk.InputPurpose.DIGITS});
+            group.add(removeCode);
+            removeButton.connect('clicked', () => confirm('Delete your Ondaero account?',
+                'Your account, all its devices and the tasks, lists and files no one else shares are deleted for ' +
+                'good. What you wrote in shared workspaces stays, by \u201cDeleted account\u201d. A code is sent to ' +
+                'your e-mail to confirm.', 'Send code', async () => {
+                    removeButton.sensitive = false;
+                    const problem = await HubLink.deleteAccountCode();
+                    removeButton.sensitive = true;
+                    if (problem) {
+                        toast(HubLink.PROBLEMS[problem] ?? HubLink.PROBLEMS.cloudNotReached);
+                        return;
+                    }
+                    removeCode.visible = true;
+                    removeCode.grab_focus();
+                    toast('A code is on its way to your e-mail');
+                }));
+            removeCode.connect('apply', async () => {
+                const code = CloudRules.sixDigits(removeCode.text);
+                if (!code) {
+                    toast('Type the 6-digit code from the e-mail');
+                    return;
+                }
+                removeCode.sensitive = false;
+                const problem = await HubLink.deleteAccount(code);
+                removeCode.sensitive = true;
+                if (problem) {
+                    toast(HubLink.PROBLEMS[problem] ?? HubLink.PROBLEMS.cloudNotReached);
+                    return;
+                }
+                toast('Account deleted');
+                shared.link?.connectNow();
+                fill();
+            });
             // The hub's word: written into the rows, unless what is in them was typed and not saved yet.
             const show = () => {
                 const link = shared.link;
                 const me = link?.me;
-                Style.asTyped(() => {
-                    signedIn.title = me?.name
-                        ? Style.say('Signed in to %h as %n').replace('%h', hub.name || 'Ondaero Hub').replace('%n', me.name)
-                        : Style.say('Signed in to %h').replace('%h', hub.name || 'Ondaero Hub');
-                });
-                signedIn.subtitle = link?.online ? (hub.role === 'member' ? 'Connected'
-                    : 'Connected \u2022 you can add and remove devices') : 'Not reached right now';
+                if (cloud) {
+                    signedIn.title = 'Signed in to your Ondaero account';
+                    const known = me?.email || hub.email || '';
+                    Style.asTyped(() => (account.subtitle = known || Style.say('Not known yet')));
+                } else {
+                    Style.asTyped(() => {
+                        signedIn.title = me?.name
+                            ? Style.say('Signed in to %h as %n').replace('%h', hub.name || 'Ondaero Hub').replace('%n', me.name)
+                            : Style.say('Signed in to %h').replace('%h', hub.name || 'Ondaero Hub');
+                    });
+                }
+                signedIn.subtitle = !link?.online ? 'Not reached right now'
+                    : cloud ? 'Connected \u2022 your devices sync through it'
+                        : hub.role === 'member' ? 'Connected' : 'Connected \u2022 you can add and remove devices';
                 const editable = Boolean(link?.online) && OnboardingRules.profileSupported(me, link.state.caps);
-                name.visible = email.visible = editable;
+                name.visible = editable;
+                email.visible = editable && !cloud;
+                newEmail.visible = cloud && Boolean(link?.online);
+                remove.visible = cloud && Boolean(link?.online);
                 if (editable && !typed) {
                     writing = true;
                     name.text = me.name ?? '';
@@ -362,8 +474,8 @@ export default class IslePreferences extends ExtensionPreferences {
             };
         };
 
-        const devicesList = async hub => {
-            const owner = hub.role !== 'member';
+        const devicesList = async (hub, offer) => {
+            const owner = offer.removeOthers;
             const list = add(new Adw.PreferencesGroup({title: 'Devices'}));
             const me = HubLink.readConfig('device-id.txt').trim();
             const devices = await HubLink.devices();
@@ -378,8 +490,9 @@ export default class IslePreferences extends ExtensionPreferences {
                         .map(Style.say).join(' \u2022 ')}));
                 if (owner && device.id !== me) {
                     const remove = new Gtk.Button({label: 'Remove\u2026', valign: Gtk.Align.CENTER});
-                    remove.connect('clicked', () => confirm('Remove this device?',
-                        'It stops syncing at once. To come back it needs a new code', 'Remove', async () => {
+                    remove.connect('clicked', () => confirm('Remove this device?', offer.cloud
+                        ? 'It stops syncing at once. To come back it signs in again'
+                        : 'It stops syncing at once. To come back it needs a new code', 'Remove', async () => {
                             await HubLink.remove(device.id);
                             fill();
                         }));
@@ -393,17 +506,18 @@ export default class IslePreferences extends ExtensionPreferences {
             clear();
             heard = null;
             const hub = HubLink.loadHub();
-            if (hub?.fingerprint) {
-                const showProfile = profile(hub);
-                if (hub.role !== 'member')
+            if (HubLink.hubJoined(hub)) {
+                const offer = CloudRules.devicesOffer(hub, shared.link?.state.caps);
+                const showProfile = profile(hub, offer);
+                if (offer.addDevice)
                     addDevice();
-                const showInvite = hub.role !== 'member' ? invitePerson(hub) : null;
+                const showInvite = offer.invitePerson ? invitePerson(hub) : null;
                 heard = () => {
                     showProfile();
                     showInvite?.();
                 };
                 heard();
-                devicesList(hub);
+                devicesList(hub, offer);
             } else if (hub) {
                 const group = add(new Adw.PreferencesGroup({title: 'Moving to the new hub'}));
                 group.add(new Adw.ActionRow({title: 'Connecting securely\u2026',

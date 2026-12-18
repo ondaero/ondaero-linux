@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Ondaero Hub, protocol 2 (docs/protocol.md in ondaero-hub): the hub makes its own TLS certificate and this computer
-// pins its SHA-256 rather than asking a certificate authority. Here: which hub this computer is with (hub.json), its
-// requests over pinned TLS, finding a hub on the network, setting a new one up, joining one with a code (another
-// device's, an invite's or one sent by e-mail), inviting another device, answering one that asks, and taking one off.
-// Shared by the island (sync.js) and Settings (prefs.js): nothing of GNOME Shell's.
+// Ondaero Hub, protocol 2 (docs/protocol.md in ondaero-hub). Two kinds of hub, two transports: a self-hosted hub makes
+// its own TLS certificate and this computer pins its SHA-256 rather than asking a certificate authority; Ondaero's
+// cloud (and any cloud hub) has a public certificate, checked against the system's roots and the hub's name, on port
+// 443 (cloudRules.js). Here: which hub this computer is with (hub.json), its requests over either, finding a hub on
+// the network, setting a new one up, joining one with a code (another device's, an invite's or one sent by e-mail),
+// signing in to a cloud account with an e-mailed code, inviting another device, answering one that asks, and taking
+// one off. Shared by the island (sync.js) and Settings (prefs.js): nothing of GNOME Shell's.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -12,6 +14,11 @@ import Soup from 'gi://Soup?version=3.0';
 
 import {parseHubEndpoint} from './hubEndpoint.js';
 import {approvalBody, hubInfo, normal, setupOutcome} from './onboardingRules.js';
+import {CLOUD_PROBLEMS, accountDeleteOutcome, bindingOf, cloudInfo, cloudRecord, emailChangeOutcome, emailCodeOutcome,
+    hubBases, hubCacheKey, hubJoined, isCloud, isLoopback, normalHub, parseCloudUrl, proofBinding, signinBody,
+    signinOutcome} from './cloudRules.js';
+
+export {hubBases, hubJoined, isCloud} from './cloudRules.js';
 
 export {normal, shown} from './onboardingRules.js';
 
@@ -61,20 +68,21 @@ export function urlHost(host) {
 }
 
 /**
- * The hub this computer is with: {hosts, port, fingerprint, name, role}. Moving from the first version, the hosts of
- * hub.txt with no pin yet. Null with neither.
+ * The hub this computer is with: a self-hosted one {kind: 'selfhost', hosts, port, fingerprint, name, role} or a cloud
+ * one {kind: 'cloud', url, name, role, email, personId} (cloudRules.normalHub). Moving from the first version, the
+ * hosts of hub.txt with no pin yet. Null with neither.
  */
 export function loadHub() {
     try {
-        const hub = JSON.parse(readConfig('hub.json'));
-        if (Array.isArray(hub?.hosts) && hub.hosts.length > 0)
-            return {port: TLS_PORT, fingerprint: '', name: '', role: '', ...hub};
+        const hub = normalHub(JSON.parse(readConfig('hub.json')), TLS_PORT);
+        if (hub)
+            return hub;
     } catch {}
     const hosts = [...new Set(readConfig('hub.txt').split('\n')
         .filter(line => line.trim() && !line.trim().startsWith('#'))
         .map(hostOf)
         .filter(Boolean))];
-    return hosts.length > 0 ? {hosts, port: TLS_PORT, fingerprint: '', name: '', role: ''} : null;
+    return hosts.length > 0 ? {kind: 'selfhost', hosts, port: TLS_PORT, fingerprint: '', name: '', role: ''} : null;
 }
 
 /**
@@ -95,7 +103,10 @@ export function localTasksKept() {
     }
 }
 
-/** Hubs this computer was with, by fingerprint: the name of their task cache ("" for tasks-cache.json). */
+/**
+ * Hubs this computer was with, by fingerprint (a cloud account: by its address and account, cloudRules.hubCacheKey):
+ * the name of their task cache ("" for tasks-cache.json).
+ */
 const TASK_CACHES = 'task-caches.json';
 
 function taskCaches() {
@@ -117,12 +128,12 @@ export function taskCacheFile(hub) {
     return /^[a-f0-9-]{36}$/i.test(hub.taskCache ?? '') ? `tasks-${hub.taskCache}.json` : 'tasks-cache.json';
 }
 
-/** The task cache for the hub with `fingerprint`: the one it had here (its changes not sent yet still go), else new. */
-function taskCacheFor(fingerprint) {
+/** The task cache for the hub known by `key`: the one it had here (its changes not sent yet still go), else new. */
+function taskCacheFor(key) {
     const old = loadHub();
-    if (old?.fingerprint && old.fingerprint === fingerprint)
+    if (old && hubCacheKey(old) && hubCacheKey(old) === key)
         return old.taskCache ?? '';
-    return taskCaches()[fingerprint] ?? GLib.uuid_string_random();
+    return taskCaches()[key] ?? GLib.uuid_string_random();
 }
 
 /**
@@ -131,13 +142,14 @@ function taskCacheFor(fingerprint) {
  */
 export function forgetHub({discardTasks = false} = {}) {
     const hub = loadHub();
-    if (hub?.fingerprint) {
+    const key = hub ? hubCacheKey(hub) : '';
+    if (key) {
         const caches = taskCaches();
         if (discardTasks) {
             removeConfig(taskCacheFile(hub));
-            delete caches[hub.fingerprint];
+            delete caches[key];
         } else {
-            caches[hub.fingerprint] = hub.taskCache ?? '';
+            caches[key] = hub.taskCache ?? '';
         }
         writeConfig(TASK_CACHES, JSON.stringify(caches));
     }
@@ -154,6 +166,40 @@ export function session(timeout = 10) {
     const made = new Soup.Session({timeout});
     made.set_tls_database(null);
     return made;
+}
+
+/**
+ * A session for a cloud hub: GIO's default TLS database (the system's roots) and the host's name checked, as any
+ * https client does. Nothing connects 'accept-certificate' on its messages, so a certificate that does not pass fails
+ * the request.
+ */
+export function cloudSession(timeout = 10) {
+    return new Soup.Session({timeout});
+}
+
+/** The session `hub`'s kind needs. */
+export function sessionFor(hub, timeout = 10) {
+    return isCloud(hub) ? cloudSession(timeout) : session(timeout);
+}
+
+/** A session of each kind, made when first needed (the island's and the Tasks window's lines keep one). */
+export class Sessions {
+    constructor(timeout = 10) {
+        this._timeout = timeout;
+        this._made = new Map();
+    }
+
+    for(hub) {
+        const kind = isCloud(hub) ? 'cloud' : 'selfhost';
+        if (!this._made.has(kind))
+            this._made.set(kind, sessionFor(hub, this._timeout));
+        return this._made.get(kind);
+    }
+
+    abort() {
+        for (const made of this._made.values())
+            made.abort();
+    }
 }
 
 /** SHA-256 of a certificate's DER, as the hub names it. */
@@ -186,9 +232,39 @@ export function pinned(message, expected, seen = {}) {
     return !expected || seen.fingerprint === expected;
 }
 
-/** One request to the hub at `host`: {status, json} (json null if the body is not JSON). */
-export function request(soup, host, port, expected, method, path, {auth = '', body = null, seen = {}, cancellable = null} = {}) {
-    const message = pin(Soup.Message.new(method, `https://${urlHost(host)}:${port}${path}`), expected, seen);
+/**
+ * `message` sent only to `hub`: a self-hosted one's pinned certificate (pin()); a cloud hub's checked by the session
+ * itself (cloudSession(): nothing here may accept another).
+ */
+export function guard(message, hub, seen = {}) {
+    return isCloud(hub) ? message : pin(message, hub?.fingerprint ?? '', seen);
+}
+
+/**
+ * Whether what answered `message` was `hub`: its pinned certificate (pinned()), or for a cloud hub a certificate the
+ * system trusts for its name (over plain http: only this computer, for testing).
+ */
+export function guarded(message, hub, seen = {}) {
+    if (!isCloud(hub))
+        return pinned(message, hub?.fingerprint ?? '', seen);
+    const uri = message.get_uri();
+    if (uri.get_scheme() !== 'https')
+        return uri.get_scheme() === 'http' && isLoopback(uri.get_host());
+    return Boolean(message.get_tls_peer_certificate()) && message.get_tls_peer_certificate_errors() === 0;
+}
+
+/** One request to the hub at `host`: {status, json, text} (json null if the body is not JSON). */
+export function request(soup, host, port, expected, method, path, options = {}) {
+    return requestTo(soup, {kind: 'selfhost', fingerprint: expected}, `https://${urlHost(host)}:${port}`, method, path,
+        options);
+}
+
+/**
+ * One request to `hub` at `base` (one of hubBases(hub), or a hub being signed in to), over its kind's transport:
+ * {status, json, text}.
+ */
+export function requestTo(soup, hub, base, method, path, {auth = '', body = null, seen = {}, cancellable = null} = {}) {
+    const message = guard(Soup.Message.new(method, `${base}${path}`), hub, seen);
     if (auth)
         message.get_request_headers().append('Authorization', `Bearer ${auth}`);
     if (body !== null) {
@@ -201,26 +277,30 @@ export function request(soup, host, port, expected, method, path, {auth = '', bo
             try {
                 bytes = soup.send_and_read_finish(result);
             } catch {
-                resolve({status: 0, json: null});
+                resolve({status: 0, json: null, text: ''});
                 return;
             }
-            if (!pinned(message, expected, seen)) {
-                resolve({status: 0, json: null});
+            if (!guarded(message, hub, seen)) {
+                resolve({status: 0, json: null, text: ''});
                 return;
             }
+            const text = new TextDecoder().decode(bytes.toArray());
             let json = null;
             try {
-                json = JSON.parse(new TextDecoder().decode(bytes.toArray()));
+                json = JSON.parse(text);
             } catch {}
-            resolve({status: message.get_status(), json});
+            resolve({status: message.get_status(), json, text: text.slice(0, 400)});
         });
     });
 }
 
-/** What proves this computer holds the invite `code`, bound to the certificate it saw (the code never travels). */
-export function proof(code, fingerprint) {
+/**
+ * What proves this computer holds the invite `code`, bound to the certificate it saw or, for a cloud hub, to the
+ * address it reached (cloudRules.proofBinding): the code never travels.
+ */
+export function proof(code, binding) {
     return GLib.compute_hmac_for_string(GLib.ChecksumType.SHA256, new TextEncoder().encode(normal(code)),
-        `ondaero-join:${fingerprint}`, -1);
+        `ondaero-join:${binding}`, -1);
 }
 
 /**
@@ -299,6 +379,8 @@ export const PROBLEMS = {
     emailTaken: 'Someone on this hub already has that e-mail',
     invalid: 'Check your name and e-mail',
     notOffered: 'This hub does not send codes by e-mail. Use a code from another device',
+    // Signing in to a cloud account.
+    ...CLOUD_PROBLEMS,
 };
 
 /**
@@ -346,11 +428,29 @@ export function probeAddress(address, cancellable = null) {
     return probe(endpoint.host, endpoint.port, '', cancellable);
 }
 
-/** This computer let in by `hub` (a probe): its token and the hub kept, as a join does. The hub kept. */
-function keep(hub, tokenText, name, role) {
-    const taskCache = taskCacheFor(hub.fingerprint);
-    const kept = {hosts: [hub.host], port: hub.port, fingerprint: hub.fingerprint, name: name || hub.name || 'Ondaero Hub',
-        role: role || 'member', ...taskCache ? {taskCache} : {}};
+/** Where a probe (or hub.json) is asked: a cloud hub's address, else the host it answered at. */
+function baseOf(hub) {
+    return isCloud(hub) ? hub.url : `https://${urlHost(hub.host ?? hub.hosts?.[0] ?? '')}:${hub.port ?? TLS_PORT}`;
+}
+
+/**
+ * This computer let in by `hub` (a probe): its token and the hub kept, as a join does (`answer`: the hub's approved
+ * answer; `email`: a cloud account's, when known). The hub kept.
+ */
+function keep(hub, tokenText, answer = {}, email = '') {
+    let kept;
+    if (isCloud(hub)) {
+        const record = cloudRecord(hub, answer, email);
+        const taskCache = taskCacheFor(hubCacheKey(record));
+        kept = {...record, ...taskCache ? {taskCache} : {}};
+        if (answer?.device_id)
+            writeConfig('device-id.txt', String(answer.device_id));
+    } else {
+        const taskCache = taskCacheFor(hub.fingerprint);
+        kept = {kind: 'selfhost', hosts: [hub.host], port: hub.port, fingerprint: hub.fingerprint,
+            name: answer?.server?.name || answer?.name || hub.name || 'Ondaero Hub',
+            role: answer?.device?.role || answer?.role || 'member', ...taskCache ? {taskCache} : {}};
+    }
     writeConfig('sync-token.txt', tokenText);
     saveHub(kept);
     return kept;
@@ -366,33 +466,19 @@ function wait(seconds) {
 }
 
 /**
- * This computer joins `hub` (a probe) with `code`: another device's, an invite's, a code by e-mail or an older hub's
- * first code. `onCheck` is told the number to compare when someone must say yes. Kept in hub.json and
- * sync-token.txt once let in. Resolves to the hub, or throws an Error whose message is one of PROBLEMS' keys.
+ * Waits for the yes to the join `joinId` on `hub` (GET /v1/joins/<id>, 25 s at a time, until `seconds` are up): the
+ * hub kept once let in. Throws 'denied', 'expired' or 'cancelled'.
  */
-export async function joinHub(hub, code, onCheck, name = GLib.get_host_name(), cancellable = null) {
-    const soup = session(40);
-    const {host, port, fingerprint} = hub;
-    const asked = await request(soup, host, port, fingerprint, 'POST', '/v1/join', {cancellable, body: {
-        proof: proof(code, fingerprint), name, kind: 'gnome', platform: platform(), app_version: appVersion(),
-    }});
-    if (cancellable?.is_cancelled())
-        throw new Error('cancelled');
-    if (asked.status === 403)
-        throw new Error('wrongCode');
-    if (asked.status === 429)
-        throw new Error('tooManyTries');
-    if (asked.status !== 200 || !asked.json?.join)
-        throw new Error('notReached');
-    if (asked.json.status !== 'approved')
-        onCheck?.(asked.json.check ?? '');
-    const until = Date.now() + (asked.json.expires_in ?? 300) * 1000;
+async function awaitJoin(soup, hub, joinId, seconds, cancellable, email = '') {
+    const base = baseOf(hub);
+    const until = Date.now() + (seconds > 0 ? seconds : 300) * 1000;
     while (Date.now() < until && !cancellable?.is_cancelled()) {
-        const answer = await request(soup, host, port, fingerprint, 'GET', `/v1/joins/${asked.json.join}?wait=25`, {cancellable});
+        const answer = await requestTo(soup, hub, base, 'GET', `/v1/joins/${encodeURIComponent(joinId)}?wait=25`,
+            {cancellable});
         if (cancellable?.is_cancelled())
             throw new Error('cancelled');
         if (answer.status === 200 && answer.json?.status === 'approved' && answer.json.token)
-            return keep(hub, answer.json.token, answer.json.server?.name, answer.json.device?.role);
+            return keep(hub, answer.json.token, answer.json, email);
         if (answer.status === 200 && answer.json?.status === 'denied')
             throw new Error('denied');
         if (answer.status === 404 || answer.status === 410)
@@ -401,6 +487,30 @@ export async function joinHub(hub, code, onCheck, name = GLib.get_host_name(), c
             await wait(2);
     }
     throw new Error(cancellable?.is_cancelled() ? 'cancelled' : 'expired');
+}
+
+/**
+ * This computer joins `hub` (a probe, or a cloud hub from a v=3 link) with `code`: another device's, an invite's, a
+ * code by e-mail or an older hub's first code. `onCheck` is told the number to compare when someone must say yes.
+ * Kept in hub.json and sync-token.txt once let in. Resolves to the hub, or throws an Error whose message is one of
+ * PROBLEMS' keys.
+ */
+export async function joinHub(hub, code, onCheck, name = GLib.get_host_name(), cancellable = null) {
+    const soup = sessionFor(hub, 40);
+    const asked = await requestTo(soup, hub, baseOf(hub), 'POST', '/v1/join', {cancellable, body: {
+        proof: proof(code, bindingOf(hub)), name, kind: 'gnome', platform: platform(), app_version: appVersion(),
+    }});
+    if (cancellable?.is_cancelled())
+        throw new Error('cancelled');
+    if (asked.status === 403)
+        throw new Error('wrongCode');
+    if (asked.status === 429)
+        throw new Error('tooManyTries');
+    if (asked.status !== 200 || !asked.json?.join)
+        throw new Error(isCloud(hub) ? 'cloudNotReached' : 'notReached');
+    if (asked.json.status !== 'approved')
+        onCheck?.(asked.json.check ?? '');
+    return awaitJoin(soup, hub, asked.json.join, asked.json.expires_in ?? 300, cancellable);
 }
 
 /**
@@ -417,9 +527,10 @@ export async function setupHub(hub, {code, hubName = '', ownerName, ownerEmail =
     if (cancellable?.is_cancelled())
         throw new Error('cancelled');
     const outcome = setupOutcome(answer.status, answer.json);
-    if (outcome === 'done')
-        return keep(hub, answer.json.token, answer.json.server?.name || answer.json.name || hubName,
-            answer.json.device?.role || answer.json.role || 'owner');
+    if (outcome === 'done') {
+        return keep(hub, answer.json.token, {...answer.json, name: answer.json.server?.name || answer.json.name ||
+            hubName, role: answer.json.device?.role || answer.json.role || 'owner'});
+    }
     if (outcome === 'older')
         return joinHub(hub, code, null, name, cancellable);
     throw new Error(outcome);
@@ -427,37 +538,135 @@ export async function setupHub(hub, {code, hubName = '', ownerName, ownerEmail =
 
 /** A code asked for by e-mail (the hub answers the same whoever the address is); throws a PROBLEMS key. */
 export async function emailCode(hub, email, cancellable = null) {
-    const answer = await request(session(15), hub.host, hub.port, hub.fingerprint, 'POST', '/v1/email-code',
+    const answer = await requestTo(sessionFor(hub, 15), hub, baseOf(hub), 'POST', '/v1/email-code',
         {cancellable, body: {email}});
+    if (cancellable?.is_cancelled())
+        throw new Error('cancelled');
     if (answer.status >= 200 && answer.status < 300)
         return;
+    if (isCloud(hub))
+        throw new Error(emailCodeOutcome(answer.status, answer.json));
     throw new Error({404: 'notOffered', 405: 'notOffered', 429: 'tooManyTries', 400: 'invalid', 422: 'invalid'}[
         answer.status] ?? 'notReached');
 }
 
-/** Each of the hub's hosts in turn until one answers: the first answer. */
+/**
+ * The cloud hub at `address` (cloudRules.parseCloudUrl's, e.g. cloudOrigin().url) as the sign-in pages take it:
+ * {kind: 'cloud', url, host, name, signup, binding, emailSignin}. Throws 'invalidAddress', 'cloudNotReached' (no
+ * answer, or not over a certificate the system trusts) or 'notCloud' (a self-hosted hub answered).
+ */
+export async function probeCloud(address, cancellable = null) {
+    const target = parseCloudUrl(address);
+    if (!target)
+        throw new Error('invalidAddress');
+    const hub = {kind: 'cloud', url: target.url};
+    const info = await requestTo(cloudSession(15), hub, target.url, 'GET', '/v1/info', {cancellable});
+    if (cancellable?.is_cancelled())
+        throw new Error('cancelled');
+    if (info.status !== 200 || !info.json)
+        throw new Error('cloudNotReached');
+    const said = cloudInfo(info.json);
+    if (!said)
+        throw new Error('notCloud');
+    return {...hub, host: target.host, name: said.name, signup: said.signup, binding: proofBinding(target, said.url),
+        fingerprint: '', setup: false, emailSignin: true};
+}
+
+/**
+ * Signs in to the cloud account of `email` (`hub`: probeCloud's) with the six-digit `code` it was sent: in at once (a
+ * new account, or one with no device), or after one of the account's devices says yes (`onWaiting` is told
+ * {check, expiresIn, recoverAfterMs}); with `recover`, a new code alone once the hub allows it. Kept in hub.json and
+ * sync-token.txt once in. Resolves to the hub kept; throws a PROBLEMS key.
+ */
+export async function cloudSignIn(hub, {email, code, recover = false, personName = ''}, onWaiting = null,
+    name = GLib.get_host_name(), cancellable = null) {
+    const soup = cloudSession(40);
+    let tz = '';
+    try {
+        tz = GLib.TimeZone.new_local().get_identifier() ?? '';
+    } catch {}
+    const said = await requestTo(soup, hub, hub.url, 'POST', '/v1/email-signin', {cancellable,
+        body: signinBody({email, proof: proof(code, bindingOf(hub)), name, platform: platform(),
+            appVersion: appVersion(), tz: /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(tz) || tz === 'UTC' ? tz : '',
+            personName, recover})});
+    if (cancellable?.is_cancelled())
+        throw new Error('cancelled');
+    const outcome = signinOutcome(said.status, said.json);
+    if (outcome.problem)
+        throw new Error(outcome.problem);
+    if (outcome.step === 'done')
+        return keep(hub, said.json.token, said.json, email);
+    onWaiting?.(outcome);
+    return awaitJoin(soup, hub, outcome.join, outcome.expiresIn, cancellable, email);
+}
+
+/**
+ * A cloud account's e-mail changed (docs/api.md, Changing the e-mail): `{email}` mails a code to the new address
+ * ({pending: true}), then `{email_code}` (as typed) makes it the account's ({email}). Resolves to
+ * cloudRules.emailChangeOutcome's answer.
+ */
+export async function changeEmail(fields) {
+    const hub = loadHub();
+    if (!isCloud(hub))
+        return {problem: 'notSignedIn'};
+    const said = await requestTo(cloudSession(20), hub, hub.url, 'PATCH', '/api/v1/me', {auth: token(), body: fields});
+    const outcome = emailChangeOutcome(said.status, said.json);
+    if (!outcome.problem && !outcome.pending && outcome.email && outcome.email !== hub.email)
+        saveHub({...hub, email: outcome.email});
+    return outcome;
+}
+
+/** Step one of deleting this cloud account: a code to its address. '' when sent, else a PROBLEMS key. */
+export async function deleteAccountCode() {
+    const hub = loadHub();
+    if (!isCloud(hub))
+        return 'notSignedIn';
+    const said = await requestTo(cloudSession(20), hub, hub.url, 'POST', '/v1/account/delete-code',
+        {auth: token(), body: {}});
+    return accountDeleteOutcome(said.status, said.json);
+}
+
+/**
+ * Step two: the account deleted with the code it was sent (its proof, bound as at sign-in), and this computer out
+ * of it, the account's tasks kept here deleted too. '' when done, else a PROBLEMS key.
+ */
+export async function deleteAccount(code) {
+    const hub = loadHub();
+    if (!isCloud(hub))
+        return 'notSignedIn';
+    const said = await requestTo(cloudSession(20), hub, hub.url, 'POST', '/v1/account/delete',
+        {auth: token(), body: {proof: proof(code, bindingOf(hub))}});
+    const outcome = accountDeleteOutcome(said.status, said.json);
+    if (!outcome)
+        forgetHub({discardTasks: true});
+    return outcome;
+}
+
+/** Each of the hub's addresses in turn until one answers: the first answer. `work(base)` asks one. */
 async function atHub(hub, work) {
-    for (const host of hub.hosts) {
-        const answer = await work(host);
+    for (const {base} of hubBases(hub)) {
+        const answer = await work(base);
         if (answer.status !== 0)
             return answer;
     }
-    return {status: 0, json: null};
+    return {status: 0, json: null, text: ''};
 }
 
 /** A fresh invite code (an owner's alone): {code, link, seconds}, or null. */
 export async function invite(role = 'owner') {
     const hub = loadHub();
-    if (!hub?.fingerprint)
+    if (!hubJoined(hub))
         return null;
-    const soup = session();
+    const soup = sessionFor(hub);
     let made = null;
-    const answer = await atHub(hub, async host => {
-        const said = await request(soup, host, hub.port, hub.fingerprint, 'POST', '/v1/invites',
-            {auth: token(), body: {role}});
+    const answer = await atHub(hub, async base => {
+        const said = await requestTo(soup, hub, base, 'POST', '/v1/invites', {auth: token(), body: {role}});
         if (said.status === 200 && said.json?.code) {
-            const link = `ondaero://join?v=2&c=${normal(said.json.code)}&fp=${hub.fingerprint}` +
-                `&a=${encodeURIComponent(host)}&p=${hub.port}&n=${encodeURIComponent(hub.name)}`;
+            // A cloud hub makes its own link (v=3, by its address); a self-hosted one's names the host reached.
+            const host = hubBases(hub).find(known => known.base === base)?.host ?? '';
+            const link = isCloud(hub) ? String(said.json.link ?? '')
+                : `ondaero://join?v=2&c=${normal(said.json.code)}&fp=${hub.fingerprint}` +
+                    `&a=${encodeURIComponent(host)}&p=${hub.port}&n=${encodeURIComponent(hub.name)}`;
             made = {code: said.json.code, link, seconds: said.json.expires_in ?? 600};
         }
         return said;
@@ -465,36 +674,40 @@ export async function invite(role = 'owner') {
     return answer.status === 200 ? made : null;
 }
 
-/** The hub's devices: [{id, name, kind, role, online, platform}], or null if it was not reached. */
+/** The hub's devices (a cloud account's: its own): [{id, name, kind, role, online, platform}], or null. */
 export async function devices() {
     const hub = loadHub();
-    if (!hub?.fingerprint)
+    if (!hubJoined(hub))
         return null;
-    const answer = await atHub(hub, host => request(session(), host, hub.port, hub.fingerprint, 'GET', '/v1/devices',
-        {auth: token()}));
+    const soup = sessionFor(hub);
+    const answer = await atHub(hub, base => requestTo(soup, hub, base, 'GET', '/v1/devices', {auth: token()}));
     return answer.status === 200 ? answer.json?.devices ?? [] : null;
 }
 
 /** The device `id` taken off the hub (this computer's own id: it leaves); whether the hub said so. */
 export async function remove(id) {
     const hub = loadHub();
-    if (!hub?.fingerprint)
+    if (!hubJoined(hub))
         return false;
-    const answer = await atHub(hub, host => request(session(), host, hub.port, hub.fingerprint, 'DELETE',
-        `/v1/devices/${id}`, {auth: token()}));
+    const soup = sessionFor(hub);
+    const answer = await atHub(hub, base => requestTo(soup, hub, base, 'DELETE', `/v1/devices/${encodeURIComponent(id)}`,
+        {auth: token()}));
     return answer.status === 200 || answer.status === 404;
 }
 
 /**
- * An owner says yes or no to a device that asks to join, and whose it is (`whose`: approvalBody's). The hub's status:
- * 200 done, 400 no such person, 404 or 410 no longer waiting, 0 not reached.
+ * An owner says yes or no to a device that asks to join, and whose it is (`whose`: approvalBody's; on a cloud hub
+ * always the account's own, so nothing is said of it). The hub's status: 200 done, 400 no such person, 404 or 410 no
+ * longer waiting, 409 the account has all its devices, 0 not reached.
  */
 export async function answerJoin(id, allow, whose = 'mine') {
     const hub = loadHub();
-    if (!hub?.fingerprint)
+    if (!hubJoined(hub))
         return 0;
-    const answer = await atHub(hub, host => request(session(), host, hub.port, hub.fingerprint, 'POST',
-        `/v1/joins/${encodeURIComponent(id)}`, {auth: token(), body: approvalBody(allow, whose)}));
+    const soup = sessionFor(hub);
+    const body = approvalBody(allow, isCloud(hub) ? 'mine' : whose);
+    const answer = await atHub(hub, base => requestTo(soup, hub, base, 'POST', `/v1/joins/${encodeURIComponent(id)}`,
+        {auth: token(), body}));
     return answer.status;
 }
 

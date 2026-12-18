@@ -35,6 +35,13 @@ All notable changes to Isle are listed here. The format follows
 - **GNOME: Welcome v2, three ways to start.** Only on this device, Ondaero account (marked "Soon": a page says the
   cloud is being prepared, with Your own server or Use on this device) and Your own server (marked "Self-host": Connect
   to my server opens Find your hub, Install a new server the setup guide). In Russian too.
+- **GNOME: Ondaero account (cloud), ready behind a flag.** Welcome's Ondaero account signs in with an e-mail and its
+  six-digit code against hub.ondaero.com over ordinary HTTPS (the system's certificates, port 443), beside the
+  pinned self-hosted hubs; an account with devices shows the match number until one of them allows it, with a new
+  code alone after 24 hours if none can; a closed sign-up says "Registration opens soon" at the e-mail step. Devices
+  shows the account's e-mail (changed with a code sent to the new one), Sign out of this device and Delete account (with
+  a code by e-mail); approvals and new sign-ins of the account are told, and nothing of a hub owner is offered. Off until the cloud opens
+  (`CLOUD_READY`); the hidden `cloud-url` setting points it at another cloud hub for testing. In Russian too.
 - **GNOME: Profile** at the top of Devices: your name and e-mail (changed on the hub), where you are signed in, and
   Sign out of this hub, which says what happens to the tasks.
 - **GNOME: choosing whose device it is.** A device asking to join has Review… in its notification (Deny stays):

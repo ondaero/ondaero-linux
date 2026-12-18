@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Getting onto a hub, in Settings (ondaero onboarding-spec.md, C1–C7; welcome-v2-spec.md): Welcome and its steps
-// (only on this device, an Ondaero account, your own server: join a hub or set up a new one), found on the network or
-// by address, set up with the setup code or joined with a code from another device, an invite or an e-mail; then,
+// Getting onto a hub, in Settings (ondaero onboarding-spec.md, C1–C7; welcome-v2-spec.md; cloud-hub-design.md §3,
+// §8): Welcome and its steps (only on this device, an Ondaero account: e-mail, its six-digit code and, for an account
+// with devices, a yes on one of them; your own server: join a hub or set up a new one), found on the network or by
+// address, set up with the setup code or joined with a code from another device, an invite or an e-mail; then,
 // once, moving the tasks made before: a screen of its own over the whole window, each step a page with Back. And the
 // approval page a device asking to join opens from its notification (Review…), where whose device it is is chosen,
 // over Devices. Both window.push_subpage. Settings' process only; the rules are in onboardingRules.js.
@@ -14,6 +15,7 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import Pango from 'gi://Pango';
 
+import * as C from './cloudRules.js';
 import * as HubLink from './hubLink.js';
 import * as R from './onboardingRules.js';
 import {encode} from './qr.js';
@@ -241,8 +243,15 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
         steps.push(step(...args));
     };
 
-    // The hub chosen: its name, address and (Advanced) the certificate it showed.
+    // The hub chosen: its name, address and (Advanced) the certificate it showed; a cloud hub's name and address (its
+    // certificate is checked by the system, not shown).
     const hubHeader = (body, hub) => {
+        if (C.isCloud(hub)) {
+            const group = asTyped(() => new Adw.PreferencesGroup({title: hub.name || 'Ondaero',
+                description: hub.url.replace(/^https:\/\//, '')}));
+            body.add(group);
+            return group;
+        }
         const group = asTyped(() => new Adw.PreferencesGroup({title: hub.name,
             description: R.addressOf(hub.host, hub.port)}));
         const advanced = new Adw.ExpanderRow({title: 'Advanced', subtitle: 'For checking that this is your hub'});
@@ -257,12 +266,16 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
         return group;
     };
 
+    // The cloud: open in this build, or Settings' hidden cloud-url names a cloud hub to try (cloudRules.js).
+    const cloudOverride = settings.get_string('cloud-url');
+    const cloudReady = C.cloudReady(cloudOverride);
+
     // C1 (Welcome v2): the extension's icon, its name and one line, then the three ways to start as large cards.
     const chosen = id => {
         if (id === 'local')
             leave('local');
         else if (id === 'cloud')
-            go(cloud);
+            go(cloudReady ? cloudEmail : cloud);
         else
             go(selfHost);
     };
@@ -273,7 +286,7 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
             back.connect('clicked', () => leave('cancel'));
             header.pack_start(back);
         }
-        const cards = cardList(R.welcomeCards(), chosen);
+        const cards = cardList(R.welcomeCards(cloudReady), chosen);
         const logo = logoTexture(shared.path);
         const hero = new Adw.StatusPage({title: 'Welcome to Ondaero', description: 'Your tasks and notes on every device.',
             ...logo ? {paintable: logo} : {icon_name: 'emblem-synchronizing-symbolic'},
@@ -283,9 +296,8 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
         return new Adw.NavigationPage({title: say('Welcome'), child: view, can_pop: false});
     };
 
-    // Card 2: the Ondaero account. Until the cloud opens, a page that says so, with this device or your own server.
-    // TODO(cloud): with R.cloudStep() === 'email', go(byEmail, R.cloudHub()) instead, once hubLink checks the cloud's
-    // certificate against the system's roots (see R.CLOUD_READY).
+    // Card 2: the Ondaero account. Until the cloud opens, a page that says so, with this device or your own server;
+    // once it is open, cloudEmail.
     const cloud = () => {
         const {page, body} = stepPage('Ondaero account');
         const group = new Adw.PreferencesGroup();
@@ -303,6 +315,179 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
         box.append(buttons);
         group.add(box);
         body.add(group);
+        return page;
+    };
+
+    // Card 2, the cloud open: the e-mail (the account's, or a new one's), then its six-digit code.
+    const cloudEmail = () => {
+        const {page, body} = stepPage('Ondaero account');
+        const form = new Adw.PreferencesGroup({description: 'Sign in or create your account with your e-mail. ' +
+            'A 6-digit code is sent to it.'});
+        body.add(form);
+        const email = new Adw.EntryRow({title: 'E-mail', input_purpose: Gtk.InputPurpose.EMAIL});
+        form.add(email);
+        const {group: end, button, tell} = primaryArea('Continue');
+        body.add(end);
+        // Sign-up closed and no account at this address: the other two ways to start, as on the "Soon" page.
+        const closed = new Adw.PreferencesGroup({visible: false});
+        const others = new Gtk.Box({spacing: 12, halign: Gtk.Align.CENTER});
+        const own = new Gtk.Button({label: 'Your own server', css_classes: ['pill']});
+        own.connect('clicked', () => go(selfHost));
+        const here = new Gtk.Button({label: 'Use on this device', css_classes: ['pill']});
+        here.connect('clicked', () => leave('local'));
+        others.append(own);
+        others.append(here);
+        closed.add(others);
+        body.add(closed);
+        email.connect('changed', () => (closed.visible = false));
+        const send = async () => {
+            if (!R.emailValid(email.text)) {
+                tell('Check the e-mail');
+                return;
+            }
+            const address = email.text.trim().toLowerCase();
+            const current = started();
+            tell('Asking Ondaero…', true);
+            try {
+                const hub = await HubLink.probeCloud(C.cloudOrigin(cloudOverride).url, current);
+                if (current !== cancellable)
+                    return;
+                await HubLink.emailCode(hub, address, current);
+                if (current !== cancellable)
+                    return;
+                tell('');
+                go(cloudCode, hub, address, false);
+            } catch (e) {
+                if (current !== cancellable)
+                    return;
+                tell(problem(e));
+                closed.visible = e.message === 'signupClosed';
+            }
+        };
+        button.connect('clicked', send);
+        email.connect('entry-activated', send);
+        return page;
+    };
+
+    // The code sent to `address`: in at once (a new account, or one with no device yet), else a yes on one of the
+    // account's devices (cloudWaiting). `recover`: a new code alone, once the hub allows it (no device to say yes).
+    const cloudCode = (hub, address, recover) => {
+        const {page, body} = stepPage(recover ? 'Sign in with a new code' : 'Ondaero account');
+        const line = recover
+            ? say('Enter the new 6-digit code sent to this e-mail. It signs this computer in without your other devices.')
+            : say('Enter the 6-digit code sent to this e-mail. It works for 10 minutes.');
+        const form = asTyped(() => new Adw.PreferencesGroup({title: address, description: line}));
+        body.add(form);
+        const entry = new Adw.EntryRow({title: 'Code', input_purpose: Gtk.InputPurpose.DIGITS});
+        form.add(entry);
+        const again = new Gtk.Button({label: 'Send a new code', valign: Gtk.Align.CENTER, css_classes: ['flat']});
+        form.set_header_suffix(again);
+        const {group: end, button, tell} = primaryArea('Sign in');
+        body.add(end);
+        again.connect('clicked', async () => {
+            const current = started();
+            tell('Sending…', true);
+            try {
+                await HubLink.emailCode(hub, address, current);
+                if (current === cancellable)
+                    tell('A new code is on its way');
+            } catch (e) {
+                if (current === cancellable)
+                    tell(problem(e));
+            }
+        });
+        const submit = async () => {
+            const code = C.sixDigits(entry.text);
+            if (!code) {
+                tell('Type the 6-digit code from the e-mail');
+                return;
+            }
+            const current = started();
+            tell('Signing in…', true);
+            let waiting = null;
+            const realName = GLib.get_real_name();
+            try {
+                const kept = await HubLink.cloudSignIn(hub, {email: address, code, recover,
+                    personName: realName && realName !== 'Unknown' ? realName : ''}, asked => {
+                    if (current !== cancellable)
+                        return;
+                    waiting = cloudWaiting(hub, address, asked, page);
+                    steps.push(waiting);
+                }, deviceName(), current);
+                if (current === cancellable)
+                    done(kept);
+            } catch (e) {
+                if (current !== cancellable)
+                    return;
+                // The code is used up once the hub asked the other devices: a new one is needed for another try.
+                const key = {denied: 'refused', expired: 'unanswered'}[e.message] ?? e.message;
+                if (waiting)
+                    steps.pop_to_page(page);
+                entry.text = '';
+                tell(problem(key));
+            }
+        };
+        button.connect('clicked', submit);
+        entry.connect('entry-activated', submit);
+        // Back here from a wait given up: ready for another code.
+        page.connect('showing', () => {
+            if (!cancellable)
+                tell('');
+        });
+        return page;
+    };
+
+    // An account with devices: one of them says yes, the number shown on both. With none to say yes, a new code alone
+    // lets this computer in from the hub's time on (24 hours after the account's first wait).
+    const cloudWaiting = (hub, address, {check, recoverAfterMs}, codePage) => {
+        const {page, body} = stepPage('Confirm on your other device');
+        const group = new Adw.PreferencesGroup();
+        body.add(group);
+        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 18, margin_top: 24,
+            margin_bottom: 24});
+        box.append(new Gtk.Label({label: 'This account is already signed in on other devices. On one of them, allow ' +
+            'this computer if it shows the same number:', wrap: true, justify: Gtk.Justification.CENTER}));
+        const attributes = new Pango.AttrList();
+        attributes.insert(Pango.attr_scale_new(3));
+        attributes.insert(Pango.attr_weight_new(Pango.Weight.BOLD));
+        box.append(asTyped(() => new Gtk.Label({label: R.formatCheck(check), selectable: true, attributes,
+            css_classes: ['numeric', 'accent']})));
+        const spinning = new Gtk.Box({spacing: 8, halign: Gtk.Align.CENTER});
+        spinning.append(new Gtk.Spinner({spinning: true}));
+        spinning.append(new Gtk.Label({label: 'Waiting for your other device…', css_classes: ['dim-label']}));
+        box.append(spinning);
+        group.add(box);
+        const recovery = C.recovery(recoverAfterMs);
+        if (recovery.known) {
+            const help = new Adw.PreferencesGroup();
+            body.add(help);
+            const row = new Adw.ActionRow({title: 'No device to allow it?', subtitle: recovery.open
+                ? 'Sign in with a new e-mail code instead'
+                : `After ${recovery.hours} h you can sign in with a new e-mail code alone`});
+            help.add(row);
+            if (recovery.open) {
+                const button = new Gtk.Button({label: 'Send code', valign: Gtk.Align.CENTER});
+                row.add_suffix(button);
+                button.connect('clicked', async () => {
+                    // This wait is given up; the new code comes to the same e-mail.
+                    const current = started();
+                    button.sensitive = false;
+                    try {
+                        await HubLink.emailCode(hub, address, current);
+                        if (current !== cancellable)
+                            return;
+                        // Back from the new code's page leads to the e-mail's, not to this wait given up.
+                        steps.pop_to_page(codePage);
+                        go(cloudCode, hub, address, true);
+                    } catch (e) {
+                        if (current === cancellable) {
+                            button.sensitive = true;
+                            row.subtitle = problem(e) ?? '';
+                        }
+                    }
+                });
+            }
+        }
         return page;
     };
 
@@ -386,6 +571,8 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
             const link = R.parseJoinLink(text);
             if (!text) {
                 tell('Enter the hub’s address first');
+            } else if (link?.cloud) {
+                reach(current => HubLink.probeCloud(link.url, current), link);
             } else if (link) {
                 reach(current => HubLink.probeAny(link.hosts.map(host => ({host, port: link.port})), link.fingerprint,
                     current), link);
@@ -549,7 +736,7 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
         body.add(end);
         const submit = async () => {
             const link = R.parseJoinLink(entry.text);
-            if (link && link.fingerprint !== hub.fingerprint) {
+            if (link && !R.linkMatches(link, hub)) {
                 tell(HubLink.PROBLEMS.otherHub);
                 return;
             }
@@ -664,9 +851,13 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
         const {page, body} = stepPage('Connected', false);
         const top = new Adw.PreferencesGroup();
         body.add(top);
-        top.add(asTyped(() => emptyState(say('Connected to %s.').replace('%s', kept.name || 'Ondaero Hub'),
-            say('This computer syncs with your other devices now.'), 'emblem-ok-symbolic')));
-        const prompt = shared.link ? R.movePrompt(HubLink.localTasksKept()) : '';
+        const cloudKept = C.isCloud(kept);
+        const heading = cloudKept && kept.email ? say('Signed in as %s').replace('%s', kept.email)
+            : cloudKept ? say('Signed in to your Ondaero account.')
+                : say('Connected to %s.').replace('%s', kept.name || 'Ondaero Hub');
+        top.add(asTyped(() => emptyState(heading, say('This computer syncs with your other devices now.'),
+            'emblem-ok-symbolic')));
+        const prompt = shared.link ? R.movePrompt(HubLink.localTasksKept(), cloudKept ? 'account' : 'hub') : '';
         const end = new Adw.PreferencesGroup({title: prompt,
             description: prompt ? 'Keep leaves them on this computer, in the On this device list of Tasks.' : ''});
         body.add(end);
@@ -676,7 +867,7 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
             const made = new Gtk.Button({label, css_classes: suggested ? ['pill', 'suggested-action'] : ['pill']});
             made.connect('clicked', () => {
                 if (how === 'move') {
-                    shared.link.moveLocalSoon(moved => toast(moved ? `Moved to the hub: ${moved}`
+                    shared.link.moveLocalSoon(moved => toast(moved ? `${cloudKept ? 'Moved to your account' : 'Moved to the hub'}: ${moved}`
                         : 'No list on the hub takes them. Move them later from Tasks'));
                 }
                 leave(how);
@@ -718,7 +909,8 @@ function forgetRequest(joinId) {
 
 /**
  * C7: a device asking to join (`joinId`, from the notification's Review…), with whose device it is: mine (the
- * default), someone on the hub, or someone new. Then Allow or Deny.
+ * default), someone on the hub, or someone new. Then Allow or Deny. On a cloud hub the device is always the account's
+ * own (a new sign-in to it): only the number, Allow and Deny.
  */
 export function openApproval(window, joinId, shared = {}) {
     const toast = title => window.add_toast?.(new Adw.Toast({title}));
@@ -738,7 +930,8 @@ export function openApproval(window, joinId, shared = {}) {
         .replace('%s', request.name), say('Allow it only if the number on it is the same.'),
     'computer-symbolic')));
 
-    const whose = new Adw.PreferencesGroup({title: 'Whose device is it?'});
+    const cloud = C.isCloud(HubLink.loadHub());
+    const whose = new Adw.PreferencesGroup({title: 'Whose device is it?', visible: !cloud});
     body.add(whose);
     let first = null;
     const choices = [];
@@ -789,7 +982,7 @@ export function openApproval(window, joinId, shared = {}) {
 
     const answer = async yes => {
         let who = 'mine';
-        if (yes) {
+        if (yes && !cloud) {
             const picked = choices.find(([check]) => check.active)?.[1] ?? 'mine';
             who = picked === 'new' ? {newPerson: newName.text} : picked;
             try {
@@ -805,12 +998,13 @@ export function openApproval(window, joinId, shared = {}) {
         if (said === 200 || said === 404 || said === 410) {
             forgetRequest(joinId);
             toast(said !== 200 ? 'This device is no longer waiting. Ask it to try again'
-                : yes ? 'Allowed: the new device joins now' : 'Denied');
+                : yes ? cloud ? 'Allowed: the new device signs in now' : 'Allowed: the new device joins now' : 'Denied');
             window.pop_subpage();
             return;
         }
         allow.sensitive = deny.sensitive = true;
-        status.title = said === 400 ? 'That person is no longer on the hub. Choose another'
+        status.title = said === 409 ? 'This account has as many devices as it may. Remove one first'
+            : said === 400 ? 'That person is no longer on the hub. Choose another'
             : said === 403 ? 'Only an owner device can allow this'
                 : 'The hub did not answer. Try again';
     };

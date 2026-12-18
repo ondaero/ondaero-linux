@@ -161,6 +161,8 @@ test('Done asks about moving tasks only when there are some', () => {
     assert.equal(R.movePrompt(undefined), '');
     assert.equal(R.movePrompt(1), 'Move 1 task from this device to the hub?');
     assert.equal(R.movePrompt(4), 'Move 4 tasks from this device to the hub?');
+    assert.equal(R.movePrompt(1, 'account'), 'Move 1 task from this device to your account?');
+    assert.equal(R.movePrompt(3, 'account'), 'Move 3 tasks from this device to your account?');
 });
 
 test('Welcome offers this device, an Ondaero account (Soon until the cloud opens) and your own server', () => {
@@ -176,12 +178,33 @@ test('the Ondaero account card says the cloud is coming until it is ready, then 
     assert.equal(R.CLOUD_READY, false);
     assert.equal(R.cloudStep(), 'soon');
     assert.equal(R.cloudStep(true), 'email');
-    assert.deepEqual(R.cloudHub(), {host: 'hub.ondaero.com', port: 443, name: 'Ondaero', address: 'hub.ondaero.com',
-        fingerprint: '', setup: false, emailSignin: true});
-    assert.deepEqual(R.signInChoices(R.cloudHub()), ['device', 'email', 'invited']);
+    assert.equal(R.CLOUD_HUB, 'hub.ondaero.com');
+    assert.equal(R.CLOUD_PORT, 443);
 });
 
 test('your own server connects to a running hub or installs a new one', () => {
     assert.deepEqual(R.selfHostCards().map(card => [card.id, card.title, card.badge]),
         [['connect', 'Connect to my server', ''], ['install', 'Install a new server', '']]);
+});
+
+test('a cloud hub link (v=3) names it by its address; a link of another hub is not for it', () => {
+    const link = R.parseJoinLink('ondaero://join?v=3&u=https%3A%2F%2Fhub.ondaero.com&c=ABCDEFGHJKLM&n=Ondaero');
+    assert.deepEqual(link, {code: 'ABCDEFGHJKLM', cloud: true, url: 'https://hub.ondaero.com', name: 'Ondaero'});
+    assert.equal(R.parseJoinLink('ondaero://join?v=3&u=http%3A%2F%2Fhub.example&c=ABCDEFGHJKLM'), null);
+    assert.equal(R.parseJoinLink('ondaero://join?v=3&u=https%3A%2F%2Fhub.ondaero.com&c=ABC'), null);
+    assert.equal(R.linkMatches(link, {kind: 'cloud', url: 'https://hub.ondaero.com'}), true);
+    assert.equal(R.linkMatches(link, {kind: 'cloud', url: 'https://other.example'}), false);
+    assert.equal(R.linkMatches(link, {hosts: ['h'], fingerprint: FP}), false);
+    const own = R.parseJoinLink(`ondaero://join?v=2&c=ABCDEFGHJKLM&fp=${FP}&a=h`);
+    assert.equal(R.linkMatches(own, {hosts: ['h'], fingerprint: FP}), true);
+    assert.equal(R.linkMatches(own, {kind: 'cloud', url: 'https://hub.ondaero.com'}), false);
+    const given = 'ondaero://join?v=3&u=https%3A%2F%2Fhub.ondaero.com&c=ABCDEFGHJKLM&n=Ondaero';
+    assert.equal(R.linkWithHosts(given, ['hub.example']), given);
+});
+
+test('a hub that says it does not invite people (a cloud one) is not offered it, whatever welcome.me says', () => {
+    const me = {person_id: 'p', name: 'Anna', email: 'anna@example.com'};
+    assert.equal(R.profileSupported(me, {person_invites: false}, 'person_invites'), false);
+    assert.equal(R.profileSupported(me, {profile: true}, 'person_invites'), true);
+    assert.equal(R.profileSupported(me, {person_invites: true}, 'person_invites'), true);
 });
