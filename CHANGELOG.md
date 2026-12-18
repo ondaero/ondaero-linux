@@ -6,7 +6,14 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-18
+
+The first Ondaero release for GNOME.
+
 ### Added
+
+- **GNOME: Ondaero account.** Welcome's Ondaero account card is open: it signs in or signs up by e-mail at
+  hub.ondaero.com, a new device approved from one already signed in.
 
 - **GNOME: deleting in Tasks.** A task goes from its row (a button, a right-click menu, or Delete on the focused
   row) or from its page, with a five-second Undo instead of a question; it reaches the hub once the toast is gone,
@@ -2802,7 +2809,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.6...HEAD
+[Unreleased]: https://github.com/ondaero/ondaero-linux/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/ondaero/ondaero-linux/compare/v1.8.6...v1.9.0
 [1.8.6]: https://github.com/zickrian/isle/compare/v1.8.5...v1.8.6
 [1.8.5]: https://github.com/zickrian/isle/compare/v1.8.4...v1.8.5
 [1.8.4]: https://github.com/zickrian/isle/compare/v1.8.3...v1.8.4

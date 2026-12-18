@@ -11,10 +11,11 @@ export const CLOUD_HUB = 'hub.ondaero.com';
 export const CLOUD_PORT = 443;
 
 /**
- * Whether the cloud is open in this build. Until it is, Welcome's "Ondaero account" card says "Soon" and opens a page
- * that says so; Settings' hidden `cloud-url` (an address of a cloud hub to try) opens it all the same.
+ * Whether the cloud is open in this build: on since it opened (1.9.0), so Welcome's "Ondaero account" card signs in
+ * at hub.ondaero.com. Closed, the card says "Soon" and opens a page that says so; Settings' hidden `cloud-url` (an
+ * address of a cloud hub to try) opens it all the same.
  */
-export const CLOUD_READY = false;
+export const CLOUD_READY = true;
 
 /** What went wrong signing in to a cloud account, in words for Settings (hubLink.PROBLEMS has them too). */
 export const CLOUD_PROBLEMS = {

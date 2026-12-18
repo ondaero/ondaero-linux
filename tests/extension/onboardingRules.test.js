@@ -175,8 +175,9 @@ test('Welcome offers this device, an Ondaero account (Soon until the cloud opens
 });
 
 test('the Ondaero account card says the cloud is coming until it is ready, then signs in by e-mail there', () => {
-    assert.equal(R.CLOUD_READY, false);
-    assert.equal(R.cloudStep(), 'soon');
+    assert.equal(R.CLOUD_READY, true);
+    assert.equal(R.cloudStep(), 'email');
+    assert.equal(R.cloudStep(false), 'soon');
     assert.equal(R.cloudStep(true), 'email');
     assert.equal(R.CLOUD_HUB, 'hub.ondaero.com');
     assert.equal(R.CLOUD_PORT, 443);

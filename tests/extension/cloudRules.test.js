@@ -26,15 +26,16 @@ test('a cloud hub is https on its usual port; plain http only to this computer',
 
 test('the cloud is Ondaero\'s unless Settings names another; it opens with the build flag or that name', () => {
     assert.equal(C.CLOUD_HUB, 'hub.ondaero.com');
-    assert.equal(C.CLOUD_READY, false);
+    assert.equal(C.CLOUD_READY, true);
     assert.equal(C.cloudOrigin('').url, 'https://hub.ondaero.com');
     assert.equal(C.cloudOrigin('  ').url, 'https://hub.ondaero.com');
     assert.equal(C.cloudOrigin('http://localhost:8080').url, 'http://localhost:8080');
     assert.equal(C.cloudOrigin('http://hub.example.com').url, 'https://hub.ondaero.com');
-    assert.equal(C.cloudReady(''), false);
+    assert.equal(C.cloudReady(''), true);
+    assert.equal(C.cloudReady('', false), false);
     assert.equal(C.cloudReady('', true), true);
     assert.equal(C.cloudReady('https://staging.example.com'), true);
-    assert.equal(C.cloudReady('not a url at all'), false);
+    assert.equal(C.cloudReady('not a url at all', false), false);
 });
 
 test('the proof is bound to the hub\'s own url when it is the address reached; never to another', () => {
