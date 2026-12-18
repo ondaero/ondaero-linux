@@ -150,6 +150,8 @@ test('the sign-in body: the e-mail as the hub keeps it, a name for a new account
         {email: 'anna@example.com', proof: 'p', name: 'laptop', kind: 'gnome', platform: 'GNOME on Fedora',
             app_version: '1', tz: 'Europe/Berlin', person_name: 'Anna', recover: true});
     assert.equal('person_name' in C.signinBody({...base, personName: 'x'.repeat(41)}), false);
+    assert.equal(C.signinBody({...base, lang: 'ru'}).lang, 'ru');
+    assert.equal('lang' in C.signinBody(base), false);
 });
 
 test('with no device to say yes, a new code alone lets the device in from the hub\'s time on', () => {

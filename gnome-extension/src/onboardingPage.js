@@ -19,7 +19,9 @@ import * as C from './cloudRules.js';
 import * as HubLink from './hubLink.js';
 import * as R from './onboardingRules.js';
 import {encode} from './qr.js';
+import {languageChoice} from './languageRules.js';
 import {asTyped, emptyState, say} from './prefsStyle.js';
+import {wanted} from './ruPatch.js';
 import {onClose} from './windowScope.js';
 
 export const HUB_README = 'https://github.com/ondaero/ondaero-hub#readme';
@@ -268,6 +270,7 @@ export function openWelcome(window, settings, shared = {}, {cancel = false} = {}
 
     // The cloud: open in this build, or Settings' hidden cloud-url names a cloud hub to try (cloudRules.js).
     const cloudOverride = settings.get_string('cloud-url');
+    HubLink.setMailLanguage(wanted(languageChoice(settings.get_string('language'))));
     const cloudReady = C.cloudReady(cloudOverride);
 
     // C1 (Welcome v2): the extension's icon, its name and one line, then the three ways to start as large cards.

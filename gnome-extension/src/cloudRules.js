@@ -272,7 +272,8 @@ export function accountDeleteOutcome(status, json) {
 }
 
 /** The body of POST /v1/email-signin. `personName` names a new account (the hub takes the e-mail's start without). */
-export function signinBody({email, proof, name, platform, appVersion, tz = '', personName = '', recover = false}) {
+export function signinBody({email, proof, name, platform, appVersion, tz = '', personName = '', recover = false,
+    lang = ''}) {
     const body = {email: String(email ?? '').trim().toLowerCase(), proof, name, kind: 'gnome', platform,
         app_version: appVersion};
     if (tz)
@@ -282,6 +283,9 @@ export function signinBody({email, proof, name, platform, appVersion, tz = '', p
         body.person_name = person;
     if (recover)
         body.recover = true;
+    // The language of Ondaero's words: the hub keeps it and writes the account's e-mails in it.
+    if (lang)
+        body.lang = lang;
     return body;
 }
 

@@ -536,10 +536,18 @@ export async function setupHub(hub, {code, hubName = '', ownerName, ownerEmail =
     throw new Error(outcome);
 }
 
+// The language of Ondaero's words ('en', 'ru'), as Welcome sets it: the hub writes the account's e-mails in it.
+let mailLanguage = 'en';
+
+/** Ondaero's words are in Russian (`russian`) or not: the e-mails asked for from now on come in that language. */
+export function setMailLanguage(russian) {
+    mailLanguage = russian ? 'ru' : 'en';
+}
+
 /** A code asked for by e-mail (the hub answers the same whoever the address is); throws a PROBLEMS key. */
 export async function emailCode(hub, email, cancellable = null) {
     const answer = await requestTo(sessionFor(hub, 15), hub, baseOf(hub), 'POST', '/v1/email-code',
-        {cancellable, body: {email}});
+        {cancellable, body: {email, lang: mailLanguage}});
     if (cancellable?.is_cancelled())
         throw new Error('cancelled');
     if (answer.status >= 200 && answer.status < 300)
@@ -588,7 +596,7 @@ export async function cloudSignIn(hub, {email, code, recover = false, personName
     const said = await requestTo(soup, hub, hub.url, 'POST', '/v1/email-signin', {cancellable,
         body: signinBody({email, proof: proof(code, bindingOf(hub)), name, platform: platform(),
             appVersion: appVersion(), tz: /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(tz) || tz === 'UTC' ? tz : '',
-            personName, recover})});
+            personName, recover, lang: mailLanguage})});
     if (cancellable?.is_cancelled())
         throw new Error('cancelled');
     const outcome = signinOutcome(said.status, said.json);
