@@ -6,6 +6,13 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-18
+
+### Changed
+
+- **GNOME: e-mails in your language.** Signing in tells the hub the language of Ondaero's words (Settings →
+  General → Language), so the codes and notices it mails come in Russian when Ondaero speaks Russian.
+
 ## [1.9.0] - 2026-12-18
 
 The first Ondaero release for GNOME.
@@ -2809,7 +2816,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/ondaero/ondaero-linux/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/ondaero/ondaero-linux/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/ondaero/ondaero-linux/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/ondaero/ondaero-linux/compare/v1.8.6...v1.9.0
 [1.8.6]: https://github.com/zickrian/isle/compare/v1.8.5...v1.8.6
 [1.8.5]: https://github.com/zickrian/isle/compare/v1.8.4...v1.8.5
