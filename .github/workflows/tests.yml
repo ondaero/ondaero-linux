@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The tests CONTRIBUTING.md lists: the extension's (Node, and gjs for the parts that need GLib) and the Rust
+# workspace's. Read-only: it publishes nothing.
+name: tests
+
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install gjs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gjs libglib2.0-bin
+      - run: npm ci
+      - run: npx eslint
+      - name: Node tests
+        if: ${{ !cancelled() }}
+        run: node --test tests/extension/*.test.js
+      - name: gjs tests
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          for test in tests/extension/*.gjs.js; do
+            echo "== $test"
+            gjs -m "$test" || status=1
+          done
+          exit $status
+
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev cmake libclang-dev libvulkan-dev glslc
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: The service
+        run: cargo test --locked --no-fail-fast -p isle-daemon
+      - name: The shelf and voice
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --no-fail-fast -p isle-shelf -p isle-whisper
