@@ -153,7 +153,7 @@ mod tests {
     fn this_computer_takes_the_linux_package() {
         assert_eq!(
             THIS_SYSTEM.package("1.8.0"),
-            format!("isle-1.8.0-{}-linux.tar.gz", std::env::consts::ARCH)
+            format!("ondaero-1.8.0-{}-linux.tar.gz", std::env::consts::ARCH)
         );
     }
 
