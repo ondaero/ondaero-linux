@@ -2,18 +2,14 @@
 
 ## Supported versions
 
-Ondaero for Linux has no release yet: security fixes go to `main`.
-
-| Version | Supported |
-|---|---|
-| The newest commit on `main` | Yes |
+Security fixes go into the latest [release](https://github.com/ondaero/ondaero-linux/releases/latest). Please update to
+it before reporting.
 
 ## Reporting a vulnerability
 
 Please do not report security problems in public issues.
 
-Report them privately instead, through **Security → Report a vulnerability**
-on this repository. Problems in the original Isle go to its own maintainers at
+Report them privately instead, by e-mail to [info@ondaero.com](mailto:info@ondaero.com). Problems in the original Isle go to its own maintainers at
 [zickrian/isle](https://github.com/zickrian/isle).
 
 Include what you found, how to reproduce it, and what an attacker could do
@@ -22,17 +18,12 @@ credited in the changelog unless you would rather not be.
 
 ## Verifying a release
 
-Each release's tarball, `.deb` and `.rpm` are built by GitHub Actions from
-the tagged source and carry a build provenance attestation. With the
-[GitHub CLI](https://cli.github.com):
+Each release has a tarball and its `.sha256`. `get.sh` checks the download against it. By hand, with both files in one
+folder:
 
 ```sh
-gh attestation verify ondaero-<version>-x86_64-linux.tar.gz --repo ondaero/ondaero-linux
+sha256sum -c ondaero-<version>-x86_64-linux.tar.gz.sha256
 ```
-
-`get.sh` also checks each download against the release's `.sha256`, and the
-AUR package `isle-bin` checks the same tarball against the SHA-256 in its
-`PKGBUILD`.
 
 ## What leaves your computer
 

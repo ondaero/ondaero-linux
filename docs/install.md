@@ -1,8 +1,8 @@
 # Installing Ondaero for Linux
 
-> Ondaero for Linux has no ready-built release yet: until the first one, the one-line install and the
-> packages below find nothing. Build it from source with `./install.sh` in a clone of this repository (see the
-> [README](../README.md)). The rest of this page is the original Isle guide, kept for when releases start.
+> Ready-built releases start with 1.9.0; the newest is on the
+> [Releases](https://github.com/ondaero/ondaero-linux/releases/latest) page, as a `.tar.gz` with its `.sha256`. There are
+> no `.deb` or `.rpm` packages. Programs, folders and messages still carry the original project's name, Isle.
 
 Three steps and an optional fourth: about a minute, no root and nothing to compile.
 
@@ -16,7 +16,8 @@ gnome-shell --version   # GNOME Shell 46.x up to 51.x
 uname -m                # x86_64
 ```
 
-Each of these was installed with the command below and checked:
+These systems come with a supported GNOME Shell. The table is from the original Isle; Ondaero's own releases have not
+been checked on each of them yet:
 
 | GNOME Shell | Ubuntu | Fedora Workstation | Debian |
 |---|---|---|---|
@@ -120,13 +121,8 @@ press Enter, then log out and back in:
 curl -fsSL https://raw.githubusercontent.com/ondaero/ondaero-linux/main/get.sh | bash
 ```
 
-**Installed from a package?** Update it the way you installed it: download
-the new `.deb` or `.rpm` from [Releases](https://github.com/ondaero/ondaero-linux/releases/latest)
-and open it. Then log out and back in. Don't also run the command above: it would add a second copy (see
-[below](#both-a-package-and-the-one-line-install)).
-
 To install a particular version, put `ISLE_VERSION` before `bash`:
-`… | ISLE_VERSION=1.0.5 bash`.
+`… | ISLE_VERSION=1.9.0 bash`.
 
 ## Uninstalling
 
@@ -144,7 +140,6 @@ remove everything.
 
 Remove Isle this way, not with the Extensions app's Remove button: that
 deletes only the extension, and leaves `isled`, its service and its hooks.
-A system-wide package is removed as [below](#both-a-package-and-the-one-line-install).
 
 ## Without internet on the computer
 
@@ -158,60 +153,14 @@ cd ondaero-*-x86_64-linux
 ./install.sh
 ```
 
-## Other ways to install
+## Checking a download
 
-### Ubuntu and Debian (.deb), Fedora (.rpm)
-
-Each [release](https://github.com/ondaero/ondaero-linux/releases) also has
-system-wide packages, installed for every user of the computer with the
-system's package manager (so they update and uninstall with it):
+`get.sh` checks each download against its `.sha256` already. For a file you downloaded yourself, with its `.sha256` in
+the same folder:
 
 ```sh
-sudo apt install ./isle_*_amd64.deb        # Ubuntu 24.04 and newer, Debian 13
-sudo dnf install ./isle-*.x86_64.rpm       # Fedora 40 and newer
+sha256sum -c ondaero-*-x86_64-linux.tar.gz.sha256
 ```
-
-They put the programs in `/usr/bin`, the extension in
-`/usr/share/gnome-shell/extensions`, and the rest where the system expects
-it. GNOME Shell only finds a new extension at login, and turns extensions
-on per user: so each user logs out and back in, then turns Isle on once, in
-the Extensions app or with:
-
-```sh
-gnome-extensions enable isle@zickrian.github.io
-```
-
-`isled` starts on its own when the extension first calls it. The voice
-assistant is set up per user as above, with `isle-setup-voice`.
-
-### Both a package and the one-line install
-
-A copy installed with `get.sh`, in your home folder, takes precedence for
-you over a system-wide package: GNOME Shell, D-Bus and systemd all look in
-your home folder first. Run `isle-uninstall` to remove your own copy; the
-package's then takes over, with your settings and data kept.
-
-Before removing the package itself, each user who ran Isle takes its alert
-hooks out of Claude Code's and Codex's settings, which would otherwise call
-an `isled` that is gone. A battery charge limit set with the assistant
-stays after the package goes, so lift it first too:
-
-```sh
-isled --unhook-all
-isle-charge-limit 100       # only if the assistant set a charge limit
-sudo apt remove isle        # or: sudo dnf remove isle, sudo pacman -R isle-bin
-```
-
-### Checking a download
-
-Release files are built by GitHub Actions from the tagged source, with a
-build provenance attestation. With the [GitHub CLI](https://cli.github.com):
-
-```sh
-gh attestation verify ondaero-*-x86_64-linux.tar.gz --repo ondaero/ondaero-linux
-```
-
-`get.sh` checks each download against its `.sha256` already.
 
 ## What the installer changes
 
@@ -261,8 +210,7 @@ the [README](../README.md#troubleshooting) for the ufw and firewalld commands.
 **Music does not show.** Check the background service:
 `systemctl --user status isled`.
 
-**The voice assistant does not answer.** Run `~/.local/bin/isled --doctor` (with a .deb, .rpm
-or AUR package, `isled --doctor`): it says what is missing (speech recognition, an AI, or its
+**The voice assistant does not answer.** Run `~/.local/bin/isled --doctor` : it says what is missing (speech recognition, an AI, or its
 sign-in) and what to run.
 
 **Anything else.** GNOME Shell's log shows extension errors:
