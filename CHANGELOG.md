@@ -25,6 +25,7 @@ All notable changes to Isle are listed here. The format follows
 
 - **A battery the system cannot read is no longer 0%**, and a Bluetooth device that stops telling its battery no
   longer keeps the old one.
+- **An AI whose alerts could not be set up says so in Ondaero's name**, not by the app's old one.
 
 ## [1.9.2] - 2026-12-29
 
