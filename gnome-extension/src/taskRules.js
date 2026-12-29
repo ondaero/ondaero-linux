@@ -202,18 +202,29 @@ export function commentAuthor(comment, me) {
 /** Which agents are on tasks now: the whole list in a welcome; an older hub has none. Kept only while Isle runs. */
 export function heardHolders(state, items) {
     state.holders = {};
+    state.marks = {};
     for (const item of Array.isArray(items) ? items : [])
         heardHolder(state, item);
 }
 
 /** An agent took a task (`until_ms`), was given it (no end), or let it go (`agent` null). */
-export function heardHolder(state, {task_id: id, agent, until_ms: until}) {
+export function heardHolder(state, {task_id: id, agent, until_ms: until, priority, blocked}) {
     if (!id)
         return;
     state.holders ??= {};
+    state.marks ??= {};
     delete state.holders[id];
+    delete state.marks[id];
+    const known = /^P[0-3]$/.test(priority ?? '') ? Number(priority[1]) : null;
+    if (known !== null || blocked === true)
+        state.marks[id] = {priority: known, blocked: blocked === true};
     if (typeof agent?.name === 'string' && agent.name)
         state.holders[id] = {name: agent.name, until: Number.isFinite(until) ? until : null};
+}
+
+/** How important an open task is (0: critical, to 3; null: not said), and whether it is blocked. */
+export function marksOf(state, task) {
+    return (task.done ? null : state.marks?.[task.id]) ?? {priority: null, blocked: false};
 }
 
 /** The agent on an open task at `now` (the hub's clock): {name, until}, or null. */
@@ -341,14 +352,15 @@ export function personalDayOf(state, task) {
     return isPersonalTask(state, task) ? task.plan_day : null;
 }
 
-/** My day: chosen for today, and pinned ones chosen earlier and not done; pinned first. */
+/** My day: chosen for today, and pinned ones chosen earlier and not done; pinned first, then what matters most (not said: an ordinary P2). */
 export function myDay(state, today, showDone = false) {
     return Object.values(state.tasks).filter(task => {
         const day = personalDayOf(state, task);
         const carried = (!personalPlans(state) || isPersonalTask(state, task)) && task.pinned && !task.done &&
             day && day < today;
         return (day === today || carried) && (showDone || !task.done);
-    }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || byDue(a, b));
+    }).sort((a, b) => Number(b.pinned) - Number(a.pinned) ||
+        (marksOf(state, a).priority ?? 2) - (marksOf(state, b).priority ?? 2) || byDue(a, b));
 }
 
 /** A task put in (a day) or taken out of (null) My day here: kept until the hub confirms it. */

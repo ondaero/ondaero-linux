@@ -485,3 +485,18 @@ test('an open task shows the agent on it, until it lets go or its time is over',
     R.heardHolder(state, {task_id: 't1', agent: null, until_ms: null});
     assert.equal(R.holderOf(state, task, 0), null);
 });
+
+test('My day puts what matters first, and knows what is blocked', () => {
+    const state = R.emptyState();
+    const at = (id, more = {}) => state.tasks[id] = {id, done: false, pinned: false, plan_day: '2026-12-29', due_date: null, title: id, ...more};
+    ['low', 'plain', 'urgent'].forEach(id => at(id));
+    at('pinned', {pinned: true});
+    const mark = (id, priority, blocked = false) => ({task_id: id, agent: null, until_ms: null, priority, blocked});
+    R.heardHolders(state, [mark('low', 'P3'), mark('urgent', 'P0', true)]);
+    const names = () => R.myDay(state, '2026-12-29').map(t => t.id);
+    assert.deepEqual(names(), ['pinned', 'urgent', 'plain', 'low']);
+    assert.deepEqual(R.marksOf(state, state.tasks.urgent), {priority: 0, blocked: true});
+    assert.deepEqual(R.marksOf(state, {...state.tasks.urgent, done: true}), {priority: null, blocked: false});
+    R.heardHolder(state, mark('urgent', null));
+    assert.deepEqual(R.marksOf(state, state.tasks.urgent), {priority: null, blocked: false});
+});

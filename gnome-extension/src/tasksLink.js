@@ -737,7 +737,7 @@ export class TasksLink {
         // The hub left (its file taken away with it) or changed since: this state is no longer kept anywhere.
         if (HubLink.taskCacheFile(HubLink.loadHub()) !== this._cache)
             return;
-        const {comments: _thread, holders: _h, online: _o, ...kept} = this.state;
+        const {comments: _thread, holders: _h, marks: _m, online: _o, ...kept} = this.state;
         HubLink.writeConfig(this._cache, JSON.stringify(kept));
     }
 }

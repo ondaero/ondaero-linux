@@ -46,6 +46,11 @@ function momentName(ms) {
 /** What a row says of a task under its title, parts joined by " · ": Ondaero's own words translated, tags and the list's name as typed. */
 function chips(state, task, {list = false} = {}) {
     const parts = [];
+    const {priority, blocked} = Rules.marksOf(state, task);
+    if (priority !== null)
+        parts.push(say(['P0, critical', 'P1, high', 'P2, normal', 'P3, low'][priority]));
+    if (blocked)
+        parts.push(say('Blocked'));
     if (task.due_date) {
         const late = !task.done && task.due_date < today();
         parts.push(say(`${late ? 'Overdue' : 'Due'} ${dayName(task.due_date)}${task.due_time ? ` ${task.due_time}` : ''}`));
