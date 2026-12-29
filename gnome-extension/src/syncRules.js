@@ -64,7 +64,11 @@ export function newId(random = Math.random) {
 
 /**
  * What the other devices have yet to hear of the tasks here (isled's list, `[{id, title, done, done_at_ms}]`):
- * `book` = {shared: {localId: sharedId}, known: {sharedId: [title, done]}}, brought up to date. The messages to send.
+ * `book` = {shared: {localId: sharedId}, known: {sharedId: [title, done, doneAt]}, ticked}, brought up to date.
+ * The messages to send.
+ *
+ * isled drops the tasks done before today from its list each midnight. That is this computer's list only: they are
+ * forgotten here, not deleted for everyone. Without a time it is not known which of the two it was: not deleted.
  */
 export function taskChanges(items, book, now, makeId = newId) {
     const out = [];
@@ -76,22 +80,34 @@ export function taskChanges(items, book, now, makeId = newId) {
             book.shared[item.id] = id;
         }
         here.add(id);
+        delete book.ticked?.[id];
         const known = book.known[id];
         if (known && known[0] === item.title && known[1] === Boolean(item.done))
             continue;
-        book.known[id] = [item.title, Boolean(item.done)];
+        book.known[id] = [item.title, Boolean(item.done), item.done_at_ms ?? null];
         out.push({
             t: 'task', op: 'put',
             task: {id, title: item.title, done: Boolean(item.done), done_at_ms: item.done_at_ms ?? null,
                 created_ms: now, updated_ms: now},
         });
     }
-    for (const id of Object.keys(book.known)) {
-        if (!here.has(id)) {
-            delete book.known[id];
+    const today = startOfDay(now);
+    for (const [id, [, done, doneAt]] of Object.entries(book.known)) {
+        if (here.has(id))
+            continue;
+        delete book.known[id];
+        const ticked = book.ticked?.[id];
+        if (!done && ticked && ticked[1] < today) {
+            // Ticked while the line was down and dropped since: the tick is still told.
+            out.push({
+                t: 'task', op: 'put',
+                task: {id, title: ticked[0], done: true, done_at_ms: ticked[1], updated_ms: now},
+            });
+        } else if (!done || doneAt >= today) {
             out.push({t: 'task', op: 'delete', id, updated_ms: now});
         }
     }
+    delete book.ticked;
     // The ids of tasks gone, forgotten.
     const ids = new Set((items ?? []).map(item => String(item.id)));
     for (const local of Object.keys(book.shared)) {
@@ -99,6 +115,27 @@ export function taskChanges(items, book, now, makeId = newId) {
             delete book.shared[local];
     }
     return out;
+}
+
+function startOfDay(at) {
+    return new Date(at).setHours(0, 0, 0, 0);
+}
+
+/** While the line is down: the shared tasks ticked here, noted in `book`, as isled may drop them before it is back. */
+export function noteTicks(items, book) {
+    const ticked = {...book.ticked};
+    for (const item of items ?? []) {
+        const id = book.shared[item.id];
+        if (!id || !book.known[id])
+            continue;
+        if (item.done && !book.known[id][1] && item.done_at_ms)
+            ticked[id] = [item.title, item.done_at_ms];
+        else
+            delete ticked[id];
+    }
+    const changed = JSON.stringify(ticked) !== JSON.stringify(book.ticked ?? {});
+    book.ticked = ticked;
+    return changed;
 }
 
 /** The local id of a task shared as `sharedId`, or null. */
@@ -110,15 +147,19 @@ export function localId(book, sharedId) {
 /**
  * The calls (isled's Todo1, as [method, ...args]) that bring the list here to the server's `tasks`; with `whole`, the
  * tasks shared before and gone there go here too. A task to add is `['Add', title, sharedId, done]`: its id comes
- * back with it. `book.known` is what the server now has.
+ * back with it. `book.known` is what the server now has. One done before today and not here stays out of the list.
  */
-export function taskActions(items, book, tasks, whole) {
+export function taskActions(items, book, tasks, whole, now = Date.now()) {
     const actions = [];
     const byId = new Map((items ?? []).map(item => [item.id, item]));
     for (const task of tasks) {
-        book.known[task.id] = [task.title, Boolean(task.done)];
         const id = localId(book, task.id);
         const item = id === null ? null : byId.get(id);
+        if (!item && task.done && task.done_at_ms && task.done_at_ms < startOfDay(now)) {
+            delete book.known[task.id];
+            continue;
+        }
+        book.known[task.id] = [task.title, Boolean(task.done), task.done_at_ms ?? null];
         if (!item) {
             actions.push(['Add', task.title, task.id, Boolean(task.done)]);
             continue;
