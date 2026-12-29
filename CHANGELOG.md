@@ -6,11 +6,20 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-29
+
 ### Added
 
+- **GNOME: a task says how important it is and what blocks it**, and My day puts the important first.
+- **GNOME: the agent at work on a task shows on it**, and a comment names the assistant that wrote it.
+- **GNOME: your own order of spaces and lists**, the pinned ones first, as you set it in the web app or on Windows.
 - **GNOME: more devices on the Devices page.** A mouse, keyboard, headset or game controller on a receiver or a
   cable shows there with its battery when the system (UPower) knows it, not only Bluetooth ones. One that says only
   a level has it in words, and one asleep keeps its last battery, said to be the last.
+
+### Changed
+
+- **GNOME: the assistant asks first** before it deletes something or opens an address, and does it only after a yes.
 
 ### Fixed
 
@@ -2835,7 +2844,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/ondaero/ondaero-linux/compare/v1.9.2...HEAD
+[Unreleased]: https://github.com/ondaero/ondaero-linux/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/ondaero/ondaero-linux/compare/v1.9.2...v1.10.0
 [1.9.2]: https://github.com/ondaero/ondaero-linux/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/ondaero/ondaero-linux/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/ondaero/ondaero-linux/compare/v1.8.6...v1.9.0
