@@ -17,6 +17,14 @@ All notable changes to Isle are listed here. The format follows
 - **A battery the system cannot read is no longer 0%**, and a Bluetooth device that stops telling its battery no
   longer keeps the old one.
 
+## [1.9.2] - 2026-12-29
+
+### Fixed
+
+- **GNOME: done tasks are no longer deleted for everyone.** After midnight this computer lets go of the tasks done
+  before, and the hub was told they were deleted. They now leave only this computer's list. A task ticked off while
+  the line was down is still told once it is back.
+
 ## [1.9.1] - 2026-12-18
 
 ### Changed
@@ -2827,7 +2835,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/ondaero/ondaero-linux/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/ondaero/ondaero-linux/compare/v1.9.2...HEAD
+[1.9.2]: https://github.com/ondaero/ondaero-linux/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/ondaero/ondaero-linux/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/ondaero/ondaero-linux/compare/v1.8.6...v1.9.0
 [1.8.6]: https://github.com/zickrian/isle/compare/v1.8.5...v1.8.6
