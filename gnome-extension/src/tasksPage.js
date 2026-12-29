@@ -63,6 +63,9 @@ function chips(state, task, {list = false} = {}) {
     const names = task.assignee_ids.map(id => personName(state, id)).filter(Boolean);
     if (names.length)
         parts.push(say(`For ${names.join(', ')}`));
+    const held = Rules.holderOf(state, task, Date.now() + (state.offset ?? 0));
+    if (held)
+        parts.push(say(`${held.until === null ? 'Assigned to agent' : 'Worked on by'} ${held.name}`));
     if (list) {
         const name = state.lists.find(l => l.id === task.list_id)?.name;
         if (name)

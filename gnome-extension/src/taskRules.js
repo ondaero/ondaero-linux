@@ -199,6 +199,35 @@ export function commentAuthor(comment, me) {
     return `${comment.agent.name} (${comment.agent.kind === 'oauth' ? 'AI' : 'API key'}) · ${person}`;
 }
 
+/** Which agents are on tasks now: the whole list in a welcome; an older hub has none. Kept only while Isle runs. */
+export function heardHolders(state, items) {
+    state.holders = {};
+    for (const item of Array.isArray(items) ? items : [])
+        heardHolder(state, item);
+}
+
+/** An agent took a task (`until_ms`), was given it (no end), or let it go (`agent` null). */
+export function heardHolder(state, {task_id: id, agent, until_ms: until}) {
+    if (!id)
+        return;
+    state.holders ??= {};
+    delete state.holders[id];
+    if (typeof agent?.name === 'string' && agent.name)
+        state.holders[id] = {name: agent.name, until: Number.isFinite(until) ? until : null};
+}
+
+/** The agent on an open task at `now` (the hub's clock): {name, until}, or null. */
+export function holderOf(state, task, now) {
+    const held = task.done ? null : state.holders?.[task.id];
+    return held && (held.until === null || held.until > now) ? held : null;
+}
+
+/** When the next of them ends by itself, after `now`; null: none does. */
+export function nextRelease(state, now) {
+    const ends = Object.values(state.holders ?? {}).map(held => held.until).filter(until => until !== null && until > now);
+    return ends.length ? Math.min(...ends) : null;
+}
+
 export function heardComment(state, comment) {
     const list = (state.comments[comment.task_id] ?? []).filter(c => c.id !== comment.id);
     state.comments[comment.task_id] = [...list, comment].sort((a, b) => a.created_ms - b.created_ms);

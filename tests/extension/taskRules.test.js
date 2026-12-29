@@ -466,3 +466,22 @@ test('a comment names the assistant that wrote it with the account', () => {
     assert.equal(R.commentAuthor({...words, agent: {name: 'Claude', kind: 'oauth'}}, 'p1'), 'Claude (AI) · Me');
     assert.equal(R.commentAuthor({...words, agent: {name: 'Script', kind: 'token'}}, 'p2'), 'Script (API key) · Anna');
 });
+
+test('an open task shows the agent on it, until it lets go or its time is over', () => {
+    const state = R.emptyState();
+    const task = {id: 't1', done: false};
+    // An older hub says nothing of it.
+    R.heardHolders(state, undefined);
+    assert.equal(R.holderOf(state, task, 0), null);
+    R.heardHolders(state, [{task_id: 't1', agent: {id: 'a', name: 'Claude'}, until_ms: 1000}]);
+    assert.deepEqual(R.holderOf(state, task, 999), {name: 'Claude', until: 1000});
+    assert.equal(R.holderOf(state, task, 1000), null);
+    assert.equal(R.nextRelease(state, 999), 1000);
+    assert.equal(R.nextRelease(state, 1000), null);
+    // Handed over by a person, with no end; a done task shows nobody.
+    R.heardHolder(state, {task_id: 't1', agent: {id: 'b', name: 'Codex'}, until_ms: null});
+    assert.deepEqual(R.holderOf(state, task, 5000), {name: 'Codex', until: null});
+    assert.equal(R.holderOf(state, {...task, done: true}, 0), null);
+    R.heardHolder(state, {task_id: 't1', agent: null, until_ms: null});
+    assert.equal(R.holderOf(state, task, 0), null);
+});

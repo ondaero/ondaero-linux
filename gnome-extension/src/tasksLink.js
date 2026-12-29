@@ -50,6 +50,7 @@ export class TasksLink {
         this._next = 0;
         this._retry = 0;
         this._saveSource = 0;
+        this._release = 0;
         /** The address (an origin) the line is up on: files go there too. */
         this._reached = null;
         this._hub = null;
@@ -193,7 +194,7 @@ export class TasksLink {
     destroy() {
         this._destroyed = true;
         this._dropAsks();
-        for (const source of [this._first, this._retry, this._saveSource]) {
+        for (const source of [this._first, this._retry, this._saveSource, this._release]) {
             if (source)
                 GLib.source_remove(source);
         }
@@ -575,12 +576,31 @@ export class TasksLink {
         }
     }
 
+    /** Draws the tasks again when an agent's time on one is over: the hub says nothing then. */
+    _awaitRelease() {
+        if (this._release)
+            GLib.source_remove(this._release);
+        this._release = 0;
+        const now = Date.now() + (this.state.offset ?? 0);
+        const next = Rules.nextRelease(this.state, now);
+        if (next === null)
+            return;
+        this._release = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, Math.ceil((next - now) / 1000) + 1, () => {
+            this._release = 0;
+            this._awaitRelease();
+            this._onChange?.('state');
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     _received(message) {
         const state = this.state;
         switch (message.t) {
         case 'welcome':
             state.offset = (message.server_ms ?? Date.now()) - Date.now();
             Rules.heardWelcome(state, message);
+            Rules.heardHolders(state, message.task_work);
+            this._awaitRelease();
             this._planGet = null;
             this._planReady = false;
             this._planWrites.clear();
@@ -684,6 +704,10 @@ export class TasksLink {
                 Rules.heardUncomment(state, message.id, message.task_id);
             this._onChange?.(`comments:${message.comment?.task_id ?? message.task_id ?? ''}`);
             return;
+        case 'task_work':
+            Rules.heardHolder(state, message);
+            this._awaitRelease();
+            break;
         case 'comments':
             if (message.task_id) {
                 state.comments[message.task_id] = (message.items ?? []).slice()
@@ -713,7 +737,7 @@ export class TasksLink {
         // The hub left (its file taken away with it) or changed since: this state is no longer kept anywhere.
         if (HubLink.taskCacheFile(HubLink.loadHub()) !== this._cache)
             return;
-        const {comments: _thread, online: _o, ...kept} = this.state;
+        const {comments: _thread, holders: _h, online: _o, ...kept} = this.state;
         HubLink.writeConfig(this._cache, JSON.stringify(kept));
     }
 }
