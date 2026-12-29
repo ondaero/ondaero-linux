@@ -8,7 +8,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {LOW_BATTERY} from '../batteryRules.js';
+import {LOW_BATTERY, systemDevices} from '../batteryRules.js';
 import {timerColor} from '../compact.js';
 import {VERTICAL, iconSize, px} from '../compat.js';
 import {LARGE_PAGE_HEIGHT, PAGE_HEIGHT, TABS} from '../expanded.js';
@@ -714,16 +714,16 @@ export const HomePage = GObject.registerClass({
         body.add_child(rows);
         body.add_child(none);
         const update = () => {
-            const devices = this.daemon.state.system?.bluetooth ?? [];
+            const devices = systemDevices(this.daemon.state.system);
             const shown = devices.slice(0, MAX_ROWS);
-            for (const device of renew(rows, shown.map(({name, icon: kind, battery}) => [name, kind, battery])) ? shown : []) {
+            for (const device of renew(rows, shown.map(({name, icon: kind, battery, now}) => [name, kind, battery, now])) ? shown : []) {
                 const row = new St.BoxLayout({style_class: 'isle-home-device'});
                 row.add_child(new St.Icon({gicon: icon(deviceIcon(device.icon)), icon_size: iconSize(14),
                     style_class: 'isle-home-device-icon', y_align: Clutter.ActorAlign.CENTER}));
                 row.add_child(line(device.name, 'isle-home-row-title', {x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
                 const percent = device.battery ?? null;
-                const level = label(percent === null ? '' : `${percent}%`, 'isle-home-row-figure', {y_align: Clutter.ActorAlign.CENTER});
-                if (percent !== null && percent <= LOW_BATTERY)
+                const level = label(percent === null ? '—' : `${percent}%`, 'isle-home-row-figure', {y_align: Clutter.ActorAlign.CENTER});
+                if (percent !== null && percent <= LOW_BATTERY && device.now !== false)
                     level.add_style_class_name('critical');
                 row.add_child(level);
                 rows.add_child(row);

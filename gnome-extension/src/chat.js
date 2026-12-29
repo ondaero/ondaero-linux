@@ -333,8 +333,10 @@ export const CommandCard = GObject.registerClass({
     }
 
     /** Shows `card`: {command, why, detail, risks, status, output, seconds, exit}; status is waiting, running,
-     * done, failed, denied or stopped. */
+     * done, failed, denied or stopped. With `yes` it is a question, not a command: that is what its button says. */
     setCard(card) {
+        this._run.label_actor.text = card.yes ?? 'Run';
+        this._deny.label_actor.text = card.yes ? 'No' : 'Deny';
         // Another card (the last one hidden while it waited) starts its own wait.
         const previous = card.id === this._id ? this._state : null;
         this._id = card.id;
@@ -348,7 +350,7 @@ export const CommandCard = GObject.registerClass({
         // Waiting, the line under the title says what to know; running, how long it has been at it.
         this._subtitle.text = waiting ? card.detail ?? '' : running ? `Running · ${elapsed(card.seconds ?? 0)}` : '';
         this._subtitle.visible = Boolean(this._subtitle.text);
-        this._command.clutter_text.set_markup(shellMarkup(card.command));
+        this._command.clutter_text.set_markup(card.yes ? GLib.markup_escape_text(card.command, -1) : shellMarkup(card.command));
         this._commandText = card.command;
         // Waiting, the whole command shows; once on its way, a line of it is enough.
         this._command.clutter_text.line_wrap = waiting;

@@ -37,9 +37,10 @@ export function list() {
         .filter(device => time - device.at < (device.icon === 'phone' ? PHONE_STALE_SECONDS : COMPUTER_STALE_SECONDS))
         .map(device => ({
             path: `hub:${device.id}`,
-            name: device.charging ? `${device.name} ⚡` : device.name,
+            name: device.name,
             icon: device.icon,
             battery: device.battery,
+            charging: device.charging === true,
         }));
 }
 

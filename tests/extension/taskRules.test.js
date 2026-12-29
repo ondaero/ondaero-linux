@@ -458,3 +458,65 @@ test('only owners and editors change columns, and only on a hub that keeps them'
     state.caps = {list_delete: true};
     assert.equal(R.canChangeColumns(state, list(state, 'l1')), false);
 });
+
+test('a comment names the assistant that wrote it with the account', () => {
+    const words = {by: 'p1', by_name: 'Anna'};
+    assert.equal(R.commentAuthor(words, 'p1'), 'Me');
+    assert.equal(R.commentAuthor({...words, agent: null}, 'p2'), 'Anna');
+    assert.equal(R.commentAuthor({...words, agent: {name: 'Claude', kind: 'oauth'}}, 'p1'), 'Claude (AI) · Me');
+    assert.equal(R.commentAuthor({...words, agent: {name: 'Script', kind: 'token'}}, 'p2'), 'Script (API key) · Anna');
+});
+
+test('an open task shows the agent on it, until it lets go or its time is over', () => {
+    const state = R.emptyState();
+    const task = {id: 't1', done: false};
+    // An older hub says nothing of it.
+    R.heardHolders(state, undefined);
+    assert.equal(R.holderOf(state, task, 0), null);
+    R.heardHolders(state, [{task_id: 't1', agent: {id: 'a', name: 'Claude'}, until_ms: 1000}]);
+    assert.deepEqual(R.holderOf(state, task, 999), {name: 'Claude', until: 1000});
+    assert.equal(R.holderOf(state, task, 1000), null);
+    assert.equal(R.nextRelease(state, 999), 1000);
+    assert.equal(R.nextRelease(state, 1000), null);
+    // Handed over by a person, with no end; a done task shows nobody.
+    R.heardHolder(state, {task_id: 't1', agent: {id: 'b', name: 'Codex'}, until_ms: null});
+    assert.deepEqual(R.holderOf(state, task, 5000), {name: 'Codex', until: null});
+    assert.equal(R.holderOf(state, {...task, done: true}, 0), null);
+    R.heardHolder(state, {task_id: 't1', agent: null, until_ms: null});
+    assert.equal(R.holderOf(state, task, 0), null);
+});
+
+test('My day puts what matters first, and knows what is blocked', () => {
+    const state = R.emptyState();
+    const at = (id, more = {}) => state.tasks[id] = {id, done: false, pinned: false, plan_day: '2026-12-29', due_date: null, title: id, ...more};
+    ['low', 'plain', 'urgent'].forEach(id => at(id));
+    at('pinned', {pinned: true});
+    const mark = (id, priority, blocked = false) => ({task_id: id, agent: null, until_ms: null, priority, blocked});
+    R.heardHolders(state, [mark('low', 'P3'), mark('urgent', 'P0', true)]);
+    const names = () => R.myDay(state, '2026-12-29').map(t => t.id);
+    assert.deepEqual(names(), ['pinned', 'urgent', 'plain', 'low']);
+    assert.deepEqual(R.marksOf(state, state.tasks.urgent), {priority: 0, blocked: true});
+    assert.deepEqual(R.marksOf(state, {...state.tasks.urgent, done: true}), {priority: null, blocked: false});
+    R.heardHolder(state, mark('urgent', null));
+    assert.deepEqual(R.marksOf(state, state.tasks.urgent), {priority: null, blocked: false});
+});
+
+test('the menu follows the person\'s own order, and an older hub\'s as it was', () => {
+    const state = R.emptyState();
+    const message = {me: {person_id: 'p1'}, tasks: [], members: [],
+        spaces: [{id: 'home', name: 'Personal'}, {id: 'a', name: 'Bakery'}, {id: 'b', name: 'PIXEL'}, {id: 'c', name: 'Fun'}],
+        lists: [{id: 'h', space_id: 'home', default: true}, {id: 'a1', space_id: 'a'}, {id: 'b1', space_id: 'b'},
+            {id: 'c1', space_id: 'c'}, {id: 'c2', space_id: 'c'}]};
+    const ids = () => {
+        const {spaces, lists} = R.inMenuOrder(state);
+        return [spaces.map(s => s.id).join(), lists.map(l => l.id).join()];
+    };
+    R.heardWelcome(state, message);
+    R.heardNavigation(state, {spaces: ['c']});
+    assert.deepEqual(ids(), ['home,a,b,c', 'h,a1,b1,c1,c2']);
+    R.heardWelcome(state, {...message, team_capabilities: {navigation: true},
+        navigation: {spaces: ['c'], pinned_spaces: ['b'], pinned_lists: ['c2', 'gone']}});
+    assert.deepEqual(ids(), ['home,b,c,a', 'c2,h,b1,c1,a1']);
+    R.heardNavigation(state, {spaces: [], pinned_spaces: [], pinned_lists: []});
+    assert.deepEqual(ids(), ['home,a,b,c', 'h,a1,b1,c1,c2']);
+});

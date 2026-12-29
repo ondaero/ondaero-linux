@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {BATTERY_SIZES, LOW_BATTERY, batteryGeometry, batteryName, batteryState, boltPath, boltWidth, shownPercent}
+import {BATTERY_SIZES, LOW_BATTERY, batteryGeometry, batteryName, batteryState, boltPath, boltWidth, deviceStatus, levelWord,
+    shownPercent, systemDevices, toldApart}
     from '../../gnome-extension/src/batteryRules.js';
 
 test('the number is the level rounded, kept within 0 to 100; no level shows nothing', () => {
@@ -74,4 +75,41 @@ test('the bolt is one closed shape in the box it was asked for', () => {
     assert.ok(Math.min(...xs) >= 10 - 0.5 && Math.max(...xs) <= 10 + boltWidth(8) + 0.5);
     assert.ok(Math.min(...ys) >= 4 - 0.5 && Math.max(...ys) <= 12 + 0.5);
     assert.ok(Math.abs(boltWidth(8) - 8 * 11.52 / 13.1) < 1e-9);
+});
+
+test('a device says it charges, that it is low, or only that it is connected', () => {
+    assert.equal(deviceStatus(80, false), 'Connected');
+    assert.equal(deviceStatus(null, false), 'Connected');
+    assert.equal(deviceStatus(0, false), 'Low battery');
+    assert.equal(deviceStatus(20, false), 'Low battery');
+    assert.equal(deviceStatus(5, true), 'Charging');
+});
+
+test('devices of one name are told apart by a number', () => {
+    const names = list => toldApart(list.map(name => ({name}))).map(device => device.name);
+    assert.deepEqual(names(['Mouse', 'Buds', 'Mouse', 'Mouse']), ['Mouse', 'Buds', 'Mouse (2)', 'Mouse (3)']);
+    assert.deepEqual(names([]), []);
+});
+
+test('a device that says only a level has it in words, and an old reading is never a low battery', () => {
+    assert.equal(levelWord('normal'), 'Normal charge');
+    assert.equal(levelWord(null), 'No battery info');
+    assert.equal(deviceStatus(null, false, {level: 'critical'}), 'Low battery');
+    assert.equal(deviceStatus(null, false, {level: 'high'}), 'Connected');
+    assert.equal(deviceStatus(10, false, {now: false}), 'Last reading');
+    assert.equal(deviceStatus(null, false, {now: false}), 'Asleep or off');
+});
+
+test('a device both BlueZ and UPower tell of is shown once, its battery filled in', () => {
+    const headset = {path: '/org/bluez/hci0/dev_AA_BB_CC_DD_EE_0F', name: 'Buds', icon: 'audio-headset', battery: null};
+    const same = {path: '/up/1', name: 'Other name', icon: 'input-mouse', battery: 40, level: null, charging: false, now: true,
+        address: 'AA:BB:CC:DD:EE:0F'};
+    const mouse = {...same, path: '/up/2', name: 'Mouse', address: null, battery: 70};
+    const shown = systemDevices({bluetooth: [headset], devices: [same, mouse]});
+    assert.deepEqual(shown.map(({path, name, battery}) => [path, name, battery]),
+        [[headset.path, 'Buds', 40], ['/up/2', 'Mouse', 70]]);
+    // BlueZ's own level is the one shown.
+    assert.equal(systemDevices({bluetooth: [{...headset, battery: 55}], devices: [same]})[0].battery, 55);
+    assert.deepEqual(systemDevices({bluetooth: [headset]}), [headset]);
+    assert.deepEqual(systemDevices(undefined), []);
 });

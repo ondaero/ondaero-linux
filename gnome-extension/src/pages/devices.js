@@ -8,7 +8,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {VERTICAL, px} from '../compat.js';
-import {BATTERY_SIZES, LOW_BATTERY, shownPercent} from '../batteryRules.js';
+import {BATTERY_SIZES, deviceStatus, levelWord, shownPercent, systemDevices, toldApart} from '../batteryRules.js';
 import {BatteryPill, deviceIcon, icon, label} from '../widgets.js';
 import {Page} from './page.js';
 import * as RemoteDevices from '../remoteDevices.js';
@@ -89,7 +89,7 @@ class DeviceGrid extends Clutter.LayoutManager {
     }
 });
 
-// One device: its icon on a tile, its name and "Connected" under it ("Low battery" in red when low), then its battery
+// One device: its icon on a tile, its name and "Connected" under it ("Charging"; "Low battery" in red when low), then its battery
 // with the level inside, red when low; "No battery info" for a device that reports none.
 const DeviceCard = GObject.registerClass(
 class DeviceCard extends St.BoxLayout {
@@ -120,22 +120,31 @@ class DeviceCard extends St.BoxLayout {
             this.add_child(child);
         /** The level shown: null with none, undefined at first. */
         this._percent = undefined;
+        this._charging = false;
+        this._level = null;
+        this._now = true;
     }
 
-    /** Shows `device` ({name, icon, battery}) as it is now; a new level only redraws the battery. */
+    /** Shows `device` ({name, icon, battery, charging, level, now}) as it is now; a new level only redraws the battery. */
     update(device) {
         this._icon.gicon = icon(deviceIcon(device.icon));
         this._name.text = device.name;
         const percent = shownPercent(device.battery);
-        if (percent === this._percent)
+        const charging = device.charging === true;
+        const {level = null, now = true} = device;
+        if (percent === this._percent && charging === this._charging && level === this._level && now === this._now)
             return;
         this._percent = percent;
+        this._charging = charging;
+        this._level = level;
+        this._now = now;
         const known = percent !== null;
-        this._battery.setLevel(percent);
+        this._battery.setLevel(percent, charging);
+        this._none.text = levelWord(level);
         this._none.visible = !known;
-        const low = known && percent <= LOW_BATTERY;
-        this._status.text = low ? 'Low battery' : 'Connected';
-        if (low)
+        const status = deviceStatus(percent, charging, {level, now});
+        this._status.text = status;
+        if (status === 'Low battery')
             this.add_style_class_name('low');
         else
             this.remove_style_class_name('low');
@@ -152,7 +161,7 @@ class DevicesPage extends Page {
             height,
         });
         this.name = 'devices';
-        /** Cards by the device's BlueZ path, in the order isled lists them. */
+        /** Cards by the device's path (BlueZ's, UPower's, the hub's), in the order isled lists them. */
         this._cards = new Map();
         this._dense = false;
 
@@ -196,7 +205,7 @@ class DevicesPage extends Page {
     /** A card per connected device, kept and updated in place as their batteries change; laid out anew only when
      * how many there are changes. */
     _update() {
-        const devices = [...this.daemon.state.system?.bluetooth ?? [], ...RemoteDevices.list()];
+        const devices = toldApart([...systemDevices(this.daemon.state.system), ...RemoteDevices.list()]);
         const had = this._cards.size > 0;
         const paths = new Set(devices.map(device => device.path));
         for (const [path, card] of this._cards) {

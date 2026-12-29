@@ -179,7 +179,8 @@ impl Agents {
 
 /// Why `ai`'s alerts couldn't be turned on or off, in a line for the island, from the `error` logged.
 fn refusal(ai: Ai, error: &str) -> String {
-    ondaero_core::agents::refusal(ai.name(), error)
+    // The shared library still says the app's old name in one of them.
+    ondaero_core::agents::refusal(ai.name(), error).replacen("Isle ", "Ondaero ", 1)
 }
 
 /// Whether GNOME's screen is locked (its ScreenSaver says so within a second); unknown counts as not.
@@ -648,7 +649,7 @@ mod tests {
         let said = refusal(Ai::Claude, broken);
         assert_eq!(
             said,
-            "Claude Code’s settings file has a mistake. Isle connects once it is fixed."
+            "Claude Code’s settings file has a mistake. Ondaero connects once it is fixed."
         );
         let taken = refusal(
             Ai::Codex,
@@ -659,7 +660,7 @@ mod tests {
             Ai::Codex,
             "could not write /home/u/.codex/hooks.json: Permission denied",
         );
-        assert!(!denied.contains('/') && denied.starts_with("Isle couldn’t change Codex"));
+        assert!(!denied.contains('/') && denied.starts_with("Ondaero couldn’t change Codex"));
         // The hooks file's own words for a file of the wrong shape.
         for broken in [
             serde_json::json!([]),

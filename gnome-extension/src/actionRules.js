@@ -10,7 +10,7 @@ export function describeActions(actions = []) {
     const turning = (name, on) => `Turning ${name} ${on === false ? 'off' : 'on'}…`;
     const what = {
         open_app: `Opening ${first.app ?? 'the app'}…`,
-        open_url: 'Opening the page…',
+        open_url: 'Asking to open the page…',
         open_file: 'Opening the file…',
         reveal_file: 'Showing the file in Files…',
         open_folder: 'Opening the folder…',
@@ -31,11 +31,11 @@ export function describeActions(actions = []) {
         settings: 'Opening Settings…',
         add_task: 'Adding a to-do…',
         done_task: 'Ticking off the to-do…',
-        remove_task: 'Removing the to-do…',
+        remove_task: 'Asking to delete the to-do…',
         add_event: 'Adding it to your calendar…',
-        remove_event: 'Removing the event…',
+        remove_event: 'Asking to delete the event…',
         remind: 'Setting a reminder…',
-        cancel_reminder: 'Cancelling the reminder…',
+        cancel_reminder: 'Asking to delete the reminder…',
         focus: 'Starting the timer…',
         terminal: 'Opening a terminal…',
         run: 'Asking to run it…',
@@ -114,6 +114,67 @@ export function showsWhole(text, max) {
 export function terminalLine(command) {
     const line = command.split('\n').map(part => part.trim()).filter(Boolean).join(' && ');
     return showsWhole(line, MAX_COMMAND) ? line : null;
+}
+
+/** The longest address asked about: a longer one could not be shown whole, so it is refused. */
+const MAX_ADDRESS = 500;
+
+/** The question before `url` opens, naming its host; `failed` for an address that is not opened at all. */
+function addressQuestion(url) {
+    const address = typeof url === 'string' ? url.trim() : '';
+    const [, scheme, rest] = /^(https?:\/\/|mailto:)(.*)$/is.exec(address) ?? [];
+    if (!scheme)
+        return failed('not a web address');
+    if (!showsWhole(address, MAX_ADDRESS) || /\s/u.test(address))
+        return failed(`the address must be one line of at most ${MAX_ADDRESS} characters, with no spaces or hidden characters`);
+    if (/^mailto:/i.test(scheme))
+        return {title: 'Start this e-mail?', line: address, yes: 'Open'};
+    // A browser takes a backslash for a slash.
+    const host = rest.split(/[/\\?#]/, 1)[0].toLowerCase();
+    if (!host || host.includes('@'))
+        return failed('the address must have a plain host, with no user name in it');
+    return {title: `Open ${host}?`, line: address, yes: 'Open'};
+}
+
+/** `text` on one line, without marks that are not seen or that turn the order of what is. */
+const plainLine = text => [...String(text ?? '').replace(/\s+/gu, ' ')].filter(c => showsWhole(c, 1)).join('').trim();
+
+/** What each delete touches: the list it is in, its question, and what is said of it. */
+const DELETES = {
+    remove_task: ['tasks', 'Delete this to-do?', item => item.title],
+    remove_event: ['events', 'Delete this event?', item => [item.title, [item.date, item.start].filter(Boolean).join(' ')].join(' · ')],
+    cancel_reminder: ['reminders', 'Delete this reminder?', item => item.text],
+};
+
+/** What the user is asked before `action` runs: {title, line, yes}, with what it would change in `state` (isled's
+ * lists) as it is now. Null: it needs no asking. `failed`: it does not run at all. */
+export function questionBefore(action, state) {
+    if (action?.type === 'open_url')
+        return addressQuestion(action.url);
+    if (!Object.hasOwn(DELETES, action?.type))
+        return null;
+    const [list, title, name] = DELETES[action.type];
+    const item = Number.isInteger(action.id) && (state?.[list] ?? []).find(one => one.id === action.id);
+    return item ? {title, line: plainLine(name(item)) || '…', yes: 'Delete'} : failed('there is none with this id');
+}
+
+/** The one way to an action, whatever the AI was told or read in somebody else's text: `ask(question)` resolves to
+ * true only on the user's press, and what was shown must still be what `act` would change. */
+export async function askThenAct(action, {state, ask, act}) {
+    const question = questionBefore(action, state());
+    if (!question)
+        return act(action);
+    if (question.ok === false)
+        return question;
+    const answer = await ask(question);
+    if (answer === 'unanswered')
+        return failed('not done: no answer in time');
+    if (answer !== true)
+        return failed('the user said no: it was not done. Do not ask for it again');
+    const now = questionBefore(action, state());
+    if (now?.title !== question.title || now.line !== question.line)
+        return failed('not done: what it would change was changed meanwhile. Look again first');
+    return act(action);
 }
 
 /** Whether a window `title` names `project` as a word of its own: "isle — Terminal", not "WhatsApp" for "app". */

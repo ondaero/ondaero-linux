@@ -28,7 +28,14 @@ const SLOW_ACTIONS: &[(&str, Duration)] = &[
     ("play_music", Duration::from_secs(13)),
     // The user is asked first (Run or Deny), and may take a while; unanswered, it denies itself.
     ("run", APPROVAL),
+    ("open_url", APPROVAL),
+    ("remove_task", APPROVAL),
+    ("remove_event", APPROVAL),
+    ("cancel_reminder", APPROVAL),
 ];
+/// The extension asks the user before these (actionRules.js `questionBefore`): never left for a reply, where nobody
+/// would hear that the answer was no.
+const ASKED_FIRST: &[&str] = &["open_url", "remove_task", "remove_event", "cancel_reminder"];
 /// A command waits this long for Run or Deny (the extension says Deny then).
 pub const APPROVAL: Duration = Duration::from_secs(10 * 60);
 /// Desktop actions that run once the island has closed (typing at the cursor, a screenshot, locking,
@@ -489,7 +496,7 @@ pub async fn think_with_images(
     // Its actions go with the reply unchecked: never a command, offered only through `run_command`.
     answer
         .actions
-        .retain(|action| !is_tool(action) && action["type"] != "run");
+        .retain(|action| !is_tool(action) && action["type"] != "run" && !asked_first(action));
     answer.tools = used;
     answer.checks = checks;
     answer.ran = ran;
@@ -639,6 +646,12 @@ async fn run_command(
 struct Report {
     text: String,
     ok: bool,
+}
+
+fn asked_first(action: &Value) -> bool {
+    action["type"]
+        .as_str()
+        .is_some_and(|kind| ASKED_FIRST.contains(&kind))
 }
 
 /// How long the extension may take to run `actions`.
@@ -974,6 +987,16 @@ mod tests {
         assert_eq!(handled.await.unwrap(), 1);
         assert!(answer.checked && answer.actions.len() == 2);
         assert!(after_close(&answer.actions[0]) && !after_close(&answer.actions[1]));
+    }
+
+    #[test]
+    fn what_the_user_is_asked_first_has_the_time_to_be_answered() {
+        for kind in ASKED_FIRST {
+            let action = json!({"type": kind});
+            assert!(asked_first(&action) && !after_close(&action));
+            assert!(act_timeout(&[action]) >= APPROVAL + ACT_TIMEOUT, "{kind}");
+        }
+        assert!(!asked_first(&json!({"type": "add_task"})));
     }
 
     /// A desk that answers a command's card as the user would (`run`: Run, else Deny), and runs it as

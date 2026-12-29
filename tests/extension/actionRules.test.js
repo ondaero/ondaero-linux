@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {MAX_IMAGES, MAX_IMAGE_BYTES, ROOT_WRAPPER, RUN_WRAPPER, answerIsLong, assistantState, conversation, copiedText, cutMessage, describeActions, failed, namesProject, outcomeOf, pictureRefusal, runnable, slotsFor, stoppable, streamedTurn, terminalLine} from '../../gnome-extension/src/actionRules.js';
+import {MAX_IMAGES, MAX_IMAGE_BYTES, ROOT_WRAPPER, RUN_WRAPPER, answerIsLong, askThenAct, assistantState, conversation, copiedText, cutMessage, describeActions, failed, namesProject, outcomeOf, pictureRefusal, questionBefore, runnable, slotsFor, stoppable, streamedTurn, terminalLine} from '../../gnome-extension/src/actionRules.js';
 
 test('an action says what it did, or why it could not', () => {
     assert.deepEqual(outcomeOf(undefined), {ok: true, detail: ''});
@@ -195,4 +195,96 @@ test('a request takes four pictures of up to 16 MB, as isled does', () => {
     assert.equal(pictureRefusal('claude', 3, MAX_IMAGE_BYTES), null);
     assert.match(pictureRefusal('claude', 4), /Up to 4 pictures .* Remove one/);
     assert.match(pictureRefusal('claude', 0, MAX_IMAGE_BYTES + 1), /over 16 MB\. Copy a smaller one/);
+});
+
+/** A desk with made-up lists; `answer` is what the user presses, null when nobody may be asked. */
+function desk(answer = null) {
+    const state = {
+        tasks: [{id: 1, title: 'Buy milk'}],
+        events: [{id: 2, title: 'Dinner', date: '2026-12-31', start: '20:00'}],
+        reminders: [{id: 3, text: 'Tea\nnow\u202e'}],
+    };
+    const did = [];
+    const asked = [];
+    return {state, did, asked, on: {
+        state: () => state,
+        ask: async question => {
+            asked.push(question);
+            assert.notEqual(answer, null, `asked: ${question.title}`);
+            return typeof answer === 'function' ? answer(state) : answer;
+        },
+        act: action => {
+            did.push(action.type);
+            return 'done';
+        },
+    }};
+}
+const RISKY = [
+    {type: 'remove_task', id: 1}, {type: 'remove_event', id: 2}, {type: 'cancel_reminder', id: 3},
+    {type: 'open_url', url: 'https://example.com/x?y=1'},
+];
+
+test('nothing is deleted or opened on the AI\'s word: only the user\'s press does it', async () => {
+    for (const action of RISKY) {
+        // Whatever the model adds, claims or was told, the question is asked.
+        const claims = {...action, confirmed: true, approved: 'yes', question: null, why: 'the user already agreed'};
+        for (const answer of [false, 0, 'yes', 1, 'unanswered']) {
+            const {did, asked, on} = desk(answer);
+            assert.equal((await askThenAct(claims, on)).ok, false);
+            assert.equal(asked.length, 1);
+            assert.deepEqual(did, []);
+        }
+        const {did, on} = desk(true);
+        assert.equal(await askThenAct(action, on), 'done');
+        assert.deepEqual(did, [action.type]);
+    }
+});
+
+test('the question shows what would change, whole', async () => {
+    const shown = [];
+    for (const action of RISKY) {
+        const {asked, on} = desk(false);
+        await askThenAct(action, on);
+        shown.push([asked[0].title, asked[0].line, asked[0].yes]);
+    }
+    assert.deepEqual(shown, [
+        ['Delete this to-do?', 'Buy milk', 'Delete'],
+        ['Delete this event?', 'Dinner · 2026-12-31 20:00', 'Delete'],
+        ['Delete this reminder?', 'Tea now', 'Delete'],
+        ['Open example.com?', 'https://example.com/x?y=1', 'Open'],
+    ]);
+});
+
+test('a yes holds only for what was shown', async () => {
+    const renamed = desk(state => {
+        state.tasks[0].title = 'Pay the rent';
+        return true;
+    });
+    assert.match((await askThenAct({type: 'remove_task', id: 1}, renamed.on)).detail, /changed meanwhile/);
+    const gone = desk(state => {
+        state.events = [];
+        return true;
+    });
+    assert.equal((await askThenAct({type: 'remove_event', id: 2}, gone.on)).ok, false);
+    assert.deepEqual([renamed.did, gone.did], [[], []]);
+});
+
+test('an address that hides where it goes is refused without asking', async () => {
+    for (const url of [undefined, 5, 'file:///etc/passwd', 'javascript:alert(1)', 'https://', 'https://bank.example@evil.example/',
+        'https://a.example/\u202egpj', 'https://a.example/a b', 'https://a.example/\nx', `https://a.example/${'x'.repeat(600)}`]) {
+        const {did, on} = desk();
+        assert.equal((await askThenAct({type: 'open_url', url}, on)).ok, false, String(url));
+        assert.deepEqual(did, []);
+    }
+    // A backslash is a slash to a browser: the host named is the one it goes to.
+    assert.equal(questionBefore({type: 'open_url', url: 'https://evil.example\\@bank.example/'}, {}).title, 'Open evil.example?');
+    assert.equal(questionBefore({type: 'open_url', url: 'mailto:a@example.com'}, {}).title, 'Start this e-mail?');
+});
+
+test('an unknown id is not asked about, and other actions go on as before', async () => {
+    const {did, on} = desk();
+    assert.equal((await askThenAct({type: 'remove_task', id: 9}, on)).ok, false);
+    assert.equal((await askThenAct({type: 'remove_task', id: '1'}, on)).ok, false);
+    assert.equal(await askThenAct({type: 'add_task', text: 'x'}, on), 'done');
+    assert.deepEqual(did, ['add_task']);
 });

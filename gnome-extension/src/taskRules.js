@@ -13,7 +13,8 @@ export const MAX_SUBTASKS = 100;
 /** Nothing kept yet. */
 export function emptyState() {
     return {me: null, spaces: [], members: [], lists: [], tasks: {}, unsent: {}, comments: {}, online: false,
-        offset: 0, at: 0, caps: null, personalPlan: null, planPending: {}, listDeletes: {}};
+        offset: 0, at: 0, caps: null, personalPlan: null, planPending: {}, listDeletes: {},
+        navigation: null};
 }
 
 /** Local-only planner data, never pending for a later Hub sign-in. */
@@ -36,7 +37,7 @@ export function stateOf(json) {
     const object = value => value && typeof value === 'object' && !Array.isArray(value);
     for (const key of ['tasks', 'unsent', 'comments', 'planPending', 'listDeletes'])
         state[key] = object(state[key]) ? state[key] : {};
-    for (const key of ['caps', 'personalPlan'])
+    for (const key of ['caps', 'personalPlan', 'navigation'])
         state[key] = object(state[key]) ? state[key] : null;
     return state;
 }
@@ -130,6 +131,7 @@ export function heardWelcome(state, message) {
     // What the hub can do besides tasks; an older hub says nothing (and drops what it does not know).
     const caps = message.team_capabilities;
     state.caps = caps && typeof caps === 'object' && !Array.isArray(caps) ? {...caps} : null;
+    state.navigation = state.caps?.navigation === true ? navigationOf(message.navigation) : null;
     if (Array.isArray(message.spaces))
         state.spaces = message.spaces;
     if (Array.isArray(message.members))
@@ -158,6 +160,34 @@ export function heardWelcome(state, message) {
     state.tasks = server;
     state.unsent = still;
     return state;
+}
+
+/** How the person keeps their menu on all of their devices (the hub's docs/navigation.md), as far as it is used here. */
+function navigationOf(json) {
+    const ids = key => Array.isArray(json?.[key]) ? json[key].filter(id => typeof id === 'string') : [];
+    return {spaces: ids('spaces'), pinned_spaces: ids('pinned_spaces'), pinned_lists: ids('pinned_lists')};
+}
+
+/** The person changed it on another device; a hub that does not keep it says nothing. */
+export function heardNavigation(state, message) {
+    if (state.navigation)
+        state.navigation = navigationOf(message);
+    return state;
+}
+
+/** The spaces and lists in the person's own order: what they pinned, then the rest space by space. */
+export function inMenuOrder(state) {
+    const {spaces, lists, navigation} = state;
+    if (!navigation)
+        return {spaces, lists};
+    const place = (ids, id) => ids.includes(id) ? ids.indexOf(id) : ids.length;
+    const personal = lists.find(list => list.default)?.space_id;
+    const by = (...keys) => (a, b) => keys.reduce((so, key) => so || key(a) - key(b), 0);
+    const ordered = [...spaces].sort(by(space => space.id === personal ? 0 : 1,
+        space => place(navigation.pinned_spaces, space.id), space => place(navigation.spaces, space.id)));
+    const at = ordered.map(space => space.id);
+    return {spaces: ordered, lists: [...lists].sort(by(list => place(navigation.pinned_lists, list.id),
+        list => place(at, list.space_id)))};
 }
 
 export function heardList(state, list) {
@@ -189,6 +219,54 @@ export function heardLeave(state, spaceId, personId) {
         }
     }
     return state;
+}
+
+/** Whose words a comment is: the assistant or key that wrote it with someone's account, before the account's person. */
+export function commentAuthor(comment, me) {
+    const person = comment.by === me ? 'Me' : comment.by_name ?? '';
+    if (!comment.agent?.name)
+        return person;
+    return `${comment.agent.name} (${comment.agent.kind === 'oauth' ? 'AI' : 'API key'}) · ${person}`;
+}
+
+/** Which agents are on tasks now: the whole list in a welcome; an older hub has none. Kept only while Isle runs. */
+export function heardHolders(state, items) {
+    state.holders = {};
+    state.marks = {};
+    for (const item of Array.isArray(items) ? items : [])
+        heardHolder(state, item);
+}
+
+/** An agent took a task (`until_ms`), was given it (no end), or let it go (`agent` null). */
+export function heardHolder(state, {task_id: id, agent, until_ms: until, priority, blocked}) {
+    if (!id)
+        return;
+    state.holders ??= {};
+    state.marks ??= {};
+    delete state.holders[id];
+    delete state.marks[id];
+    const known = /^P[0-3]$/.test(priority ?? '') ? Number(priority[1]) : null;
+    if (known !== null || blocked === true)
+        state.marks[id] = {priority: known, blocked: blocked === true};
+    if (typeof agent?.name === 'string' && agent.name)
+        state.holders[id] = {name: agent.name, until: Number.isFinite(until) ? until : null};
+}
+
+/** How important an open task is (0: critical, to 3; null: not said), and whether it is blocked. */
+export function marksOf(state, task) {
+    return (task.done ? null : state.marks?.[task.id]) ?? {priority: null, blocked: false};
+}
+
+/** The agent on an open task at `now` (the hub's clock): {name, until}, or null. */
+export function holderOf(state, task, now) {
+    const held = task.done ? null : state.holders?.[task.id];
+    return held && (held.until === null || held.until > now) ? held : null;
+}
+
+/** When the next of them ends by itself, after `now`; null: none does. */
+export function nextRelease(state, now) {
+    const ends = Object.values(state.holders ?? {}).map(held => held.until).filter(until => until !== null && until > now);
+    return ends.length ? Math.min(...ends) : null;
 }
 
 export function heardComment(state, comment) {
@@ -304,14 +382,15 @@ export function personalDayOf(state, task) {
     return isPersonalTask(state, task) ? task.plan_day : null;
 }
 
-/** My day: chosen for today, and pinned ones chosen earlier and not done; pinned first. */
+/** My day: chosen for today, and pinned ones chosen earlier and not done; pinned first, then what matters most (not said: an ordinary P2). */
 export function myDay(state, today, showDone = false) {
     return Object.values(state.tasks).filter(task => {
         const day = personalDayOf(state, task);
         const carried = (!personalPlans(state) || isPersonalTask(state, task)) && task.pinned && !task.done &&
             day && day < today;
         return (day === today || carried) && (showDone || !task.done);
-    }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || byDue(a, b));
+    }).sort((a, b) => Number(b.pinned) - Number(a.pinned) ||
+        (marksOf(state, a).priority ?? 2) - (marksOf(state, b).priority ?? 2) || byDue(a, b));
 }
 
 /** A task put in (a day) or taken out of (null) My day here: kept until the hub confirms it. */

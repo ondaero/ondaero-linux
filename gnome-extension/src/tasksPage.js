@@ -46,6 +46,11 @@ function momentName(ms) {
 /** What a row says of a task under its title, parts joined by " · ": Ondaero's own words translated, tags and the list's name as typed. */
 function chips(state, task, {list = false} = {}) {
     const parts = [];
+    const {priority, blocked} = Rules.marksOf(state, task);
+    if (priority !== null)
+        parts.push(say(['P0, critical', 'P1, high', 'P2, normal', 'P3, low'][priority]));
+    if (blocked)
+        parts.push(say('Blocked'));
     if (task.due_date) {
         const late = !task.done && task.due_date < today();
         parts.push(say(`${late ? 'Overdue' : 'Due'} ${dayName(task.due_date)}${task.due_time ? ` ${task.due_time}` : ''}`));
@@ -63,6 +68,9 @@ function chips(state, task, {list = false} = {}) {
     const names = task.assignee_ids.map(id => personName(state, id)).filter(Boolean);
     if (names.length)
         parts.push(say(`For ${names.join(', ')}`));
+    const held = Rules.holderOf(state, task, Date.now() + (state.offset ?? 0));
+    if (held)
+        parts.push(say(`${held.until === null ? 'Assigned to agent' : 'Worked on by'} ${held.name}`));
     if (list) {
         const name = state.lists.find(l => l.id === task.list_id)?.name;
         if (name)
@@ -82,7 +90,7 @@ function viewsOf(state) {
     // Ondaero's views translated, lists' names as typed.
     const views = [['myday', say('My day')], ['week', say('Next 7 days')], ['all', say('All tasks')]];
     const many = new Set(state.lists.map(l => l.space_id)).size > 1;
-    for (const list of state.lists) {
+    for (const list of Rules.inMenuOrder(state).lists) {
         const space = state.spaces.find(s => s.id === list.space_id);
         views.push([`list:${list.id}`, many && space ? `${space.name} · ${list.name}` : list.name]);
     }
@@ -417,7 +425,7 @@ export function tasksPage(window, settings, shared = {}) {
 
     const fill = () => {
         rebuild = 0;
-        const offered = link.state.spaces.map(({id, name}) => [id, name]);
+        const offered = Rules.inMenuOrder(link.state).spaces.map(({id, name}) => [id, name]);
         if (JSON.stringify(offered) !== JSON.stringify(spaces)) {
             spaces = offered;
             if (!spaces.some(([id]) => id === spaceId))
@@ -1202,7 +1210,7 @@ function taskEditor(window, link, id, toast, remove, onGone) {
     });
     showFiles();
 
-    // Comments, when the space is shared.
+    // Comments, when the space is shared or there are some already (an assistant's word).
     const talkGroup = new Adw.PreferencesGroup({title: 'Comments'});
     body.add(talkGroup);
     let talkRows = [];
@@ -1212,11 +1220,11 @@ function taskEditor(window, link, id, toast, remove, onGone) {
             talkGroup.remove(row);
         talkRows = [];
         talkGroup.remove(talkEntry);
-        talkGroup.visible = Rules.shared(state(), draft);
+        talkGroup.visible = Rules.shared(state(), draft) || Boolean(state().comments[id]?.length);
         const me = state().me?.person_id;
         for (const comment of state().comments[id] ?? []) {
             const row = new Adw.ActionRow({title: comment.text, use_markup: false, title_lines: 0,
-                subtitle: `${comment.by === me ? 'Me' : comment.by_name ?? ''} · ${momentName(comment.created_ms)}`});
+                subtitle: `${Rules.commentAuthor(comment, me)} · ${momentName(comment.created_ms)}`});
             if (comment.by === me && !viewer) {
                 const drop = deleteButton('Delete the comment');
                 drop.sensitive = link.online;
@@ -1239,8 +1247,7 @@ function taskEditor(window, link, id, toast, remove, onGone) {
     talkEntry.connect('apply', sendComment);
     talkEntry.connect('entry-activated', sendComment);
     showTalk();
-    if (Rules.shared(state(), draft))
-        link.askComments(id);
+    link.askComments(id);
 
     // Deleting it: from the header and at the end, back to the list with an Undo there (no question asked). What
     // was being typed is kept first, so Undo brings it back as it was.

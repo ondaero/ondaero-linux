@@ -136,10 +136,7 @@ fn read(all: &HashMap<String, OwnedValue>) -> Option<(Reading, bool)> {
     }
     let state = u32_of("State").unwrap_or(0);
     let battery = Reading {
-        percent: all
-            .get("Percentage")
-            .and_then(|v| f64::try_from(v).ok())
-            .unwrap_or(0.0),
+        percent: all.get("Percentage").and_then(|v| f64::try_from(v).ok())?,
         plugged: matches!(
             state,
             STATE_CHARGING | STATE_FULLY_CHARGED | STATE_PENDING_CHARGE

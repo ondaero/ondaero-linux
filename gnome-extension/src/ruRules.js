@@ -746,8 +746,8 @@ const LINES = new Map([
 "Подключено"
 ],
 [
-"Connected Bluetooth devices and their battery; its tab shows while one is connected",
-"Подключённые Bluetooth-устройства и их заряд; вкладка видна, пока что-то подключено"
+"Connected devices and their battery; its tab shows while one is connected",
+"Подключённые устройства и их заряд; вкладка видна, пока что-то подключено"
 ],
 [
 "Controller",
@@ -908,6 +908,14 @@ const LINES = new Map([
 [
 "Deny",
 "Отклонить"
+],
+[
+"Asking to open the page…",
+"Спрашивает, открыть ли страницу…"
+],
+[
+"No",
+"Нет"
 ],
 [
 "Description",
@@ -1478,6 +1486,26 @@ const LINES = new Map([
 "Ondaero хочет выполнить это"
 ],
 [
+"The assistant asks first",
+"Ассистент сначала спрашивает"
+],
+[
+"Delete this to-do?",
+"Удалить это дело?"
+],
+[
+"Delete this event?",
+"Удалить это событие?"
+],
+[
+"Delete this reminder?",
+"Удалить это напоминание?"
+],
+[
+"Start this e-mail?",
+"Начать это письмо?"
+],
+[
 "Ondaero wants to run this · asks for your password",
 "Ondaero хочет запустить это · попросит пароль"
 ],
@@ -1914,6 +1942,54 @@ const LINES = new Map([
 "Ни одно приложение не играет звук"
 ],
 [
+"Last reading",
+"Последнее показание"
+],
+[
+"Asleep or off",
+"Спит или выключено"
+],
+[
+"Almost empty",
+"Почти разряжено"
+],
+[
+"Low",
+"Низкий"
+],
+[
+"Normal charge",
+"Заряд средний"
+],
+[
+"High charge",
+"Заряд высокий"
+],
+[
+"Mouse",
+"Мышь"
+],
+[
+"Headset",
+"Гарнитура"
+],
+[
+"Game controller",
+"Геймпад"
+],
+[
+"Pen",
+"Перо"
+],
+[
+"Speaker",
+"Колонка"
+],
+[
+"Headphones",
+"Наушники"
+],
+[
 "No battery info",
 "Нет данных о заряде"
 ],
@@ -2336,6 +2412,26 @@ const LINES = new Map([
 [
 "Pin",
 "Закрепить"
+],
+[
+"Blocked",
+"Заблокировано"
+],
+[
+"P0, critical",
+"P0, критично"
+],
+[
+"P1, high",
+"P1, высокий"
+],
+[
+"P2, normal",
+"P2, обычный"
+],
+[
+"P3, low",
+"P3, низкий"
 ],
 [
 "Pinned",
@@ -5106,6 +5202,10 @@ const LINES = new Map([
 
 /** Lines with a number and a name inside, each made Russian whole. */
 const PATTERNS = [
+    // Who wrote a comment ("Claude (AI) · Me"), and what the assistant asks before it opens an address.
+    [/^([^·]+) \(AI\)$/u, '$1 (ИИ)'],
+    [/^([^·]+) \(API key\)$/u, '$1 (ключ API)'],
+    [/^Open (\S+\.\S+)\?$/u, 'Открыть $1?'],
     [/^Move (\d+) tasks from this device to the hub\?$/, (_m, n) => `Перенести на хаб задачи с этого устройства (${n})?`],
     [/^Move (\d+) tasks from this device to your account\?$/, (_m, n) => `Перенести в аккаунт задачи с этого устройства (${n})?`],
     [/^After (\d+) h you can sign in with a new e-mail code alone$/, (_m, n) => `Через ${n} ч можно будет войти только по новому коду из e-mail`],
@@ -5118,7 +5218,7 @@ const PATTERNS = [
     [/^Its (\d+) tasks? moves? to “(.*)”$/, (_m, n, name) => `Задачи из него (${n}) перейдут в «${name}»`],
 ];
 
-const STARTS = [["On this device: ", "На этом устройстве: "], ["Delete the column ", "Удалить столбец "], ["Tasks deleted with it: ", "Вместе с ним удалятся задачи: "], ["Tasks deleted: ", "Удалено задач: "], ["Delete the list ", "Удалить список "], ["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Moved to your account: ", "Перенесено в аккаунт: "], ["Due ", "Срок "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
+const STARTS = [["On this device: ", "На этом устройстве: "], ["Delete the column ", "Удалить столбец "], ["Tasks deleted with it: ", "Вместе с ним удалятся задачи: "], ["Tasks deleted: ", "Удалено задач: "], ["Delete the list ", "Удалить список "], ["Tasks made before joining: ", "Задачи, созданные до подключения: "], ["Moved to the hub: ", "Перенесено на хаб: "], ["Moved to your account: ", "Перенесено в аккаунт: "], ["Due ", "Срок "], ["Worked on by ", "В работе у "], ["Assigned to agent ", "Поручено: "], ["Overdue ", "Просрочено "], ["Reminder ", "Напоминание "], ["Repeats ", "Повтор: "], ["Steps ", "Подзадачи "], ["Files ", "Файлы "], ["Done ", "Готово "], ["Planned for ", "В плане на "], ["Sending to ", "Отправляю на "], ["Receiving from ", "Принимаю от "], ["Sent to ", "Отправлено на "], ["Received from ", "Получено от "], ["Not sent to ", "Не отправлено на "], ["Not received from ", "Не получено от "], ["Updated ", "Обновлено "], ["As of ", "На "], ["Version ", "Версия "], ["Install ", "Установить "], ["Find ", "Найти "], ["Searching the web for ", "Ищу в интернете: "]];
 
 const DATE_WORDS = new Map([["AM", "AM"], ["APRIL", "АПРЕЛЬ"], ["AUGUST", "АВГУСТ"], ["Apr", "апр"], ["April", "Апрель"], ["Aug", "авг"], ["August", "Август"], ["DECEMBER", "ДЕКАБРЬ"], ["Dec", "дек"], ["December", "Декабрь"], ["FEBRUARY", "ФЕВРАЛЬ"], ["Feb", "фев"], ["February", "Февраль"], ["Fri", "Пт"], ["Friday", "Пятница"], ["JANUARY", "ЯНВАРЬ"], ["JULY", "ИЮЛЬ"], ["JUNE", "ИЮНЬ"], ["Jan", "янв"], ["January", "Январь"], ["Jul", "июл"], ["July", "Июль"], ["Jun", "июн"], ["June", "Июнь"], ["MARCH", "МАРТ"], ["MAY", "МАЙ"], ["Mar", "мар"], ["March", "Март"], ["May", "мая"], ["Mon", "Пн"], ["Monday", "Понедельник"], ["NOVEMBER", "НОЯБРЬ"], ["Nov", "ноя"], ["November", "Ноябрь"], ["OCTOBER", "ОКТЯБРЬ"], ["Oct", "окт"], ["October", "Октябрь"], ["PM", "PM"], ["SEPTEMBER", "СЕНТЯБРЬ"], ["Sat", "Сб"], ["Saturday", "Суббота"], ["Sep", "сен"], ["September", "Сентябрь"], ["Sun", "Вс"], ["Sunday", "Воскресенье"], ["Thu", "Чт"], ["Thursday", "Четверг"], ["Today", "Сегодня"], ["Tue", "Вт"], ["Tuesday", "Вторник"], ["Wed", "Ср"], ["Wednesday", "Среда"]]);
 

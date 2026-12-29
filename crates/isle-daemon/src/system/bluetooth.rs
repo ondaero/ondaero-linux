@@ -40,6 +40,7 @@ pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> an
         properties_changed(&system, BATTERY).await?,
     );
     let mut added = manager.receive_interfaces_added().await?;
+    let mut removed = manager.receive_interfaces_removed().await?;
 
     // Devices that were already connected when Isle started.
     let mut connected = Vec::new();
@@ -93,6 +94,24 @@ pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> an
                     .and_then(|v| u8::try_from(v).ok());
                 if let Some(percent) = percent {
                     set_battery(&iface, &mut lows, args.object_path().as_str(), percent).await;
+                }
+            }
+            Some(signal) = removed.next() => {
+                let Ok(args) = signal.args() else { continue };
+                // It no longer says its battery: the last level is not one it has now.
+                if args.interfaces().iter().any(|name| name.as_str() == BATTERY) {
+                    let path = args.object_path().as_str();
+                    lows.forget(path);
+                    publish(
+                        &iface,
+                        |state| {
+                            if let Some(device) = state.bluetooth.iter_mut().find(|d| d.path == path) {
+                                device.battery = None;
+                            }
+                        },
+                        None,
+                    )
+                    .await;
                 }
             }
             else => return Ok(()),
