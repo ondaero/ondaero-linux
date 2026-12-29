@@ -722,7 +722,7 @@ export const HomePage = GObject.registerClass({
                     style_class: 'isle-home-device-icon', y_align: Clutter.ActorAlign.CENTER}));
                 row.add_child(line(device.name, 'isle-home-row-title', {x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
                 const percent = device.battery ?? null;
-                const level = label(percent === null ? '' : `${percent}%`, 'isle-home-row-figure', {y_align: Clutter.ActorAlign.CENTER});
+                const level = label(percent === null ? '—' : `${percent}%`, 'isle-home-row-figure', {y_align: Clutter.ActorAlign.CENTER});
                 if (percent !== null && percent <= LOW_BATTERY)
                     level.add_style_class_name('critical');
                 row.add_child(level);
