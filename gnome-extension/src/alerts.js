@@ -700,6 +700,26 @@ export function taskAsks(card, look, answer) {
     };
 }
 
+/** The assistant asks before it deletes something or opens an address, while the island is closed. */
+export function assistantAsks({id, question}, look, answer) {
+    return {
+        key: `task-ask:${id}`,
+        bot: {look, glyph: '!'},
+        title: question.title,
+        subtitle: 'The assistant asks first',
+        code: question.line,
+        tone: 'warn',
+        glow: look.palette.glow,
+        actions: [
+            {label: 'No', answer: 'deny', callback: () => answer(false)},
+            {label: question.yes, answer: 'allow', primary: true, callback: () => answer(true)},
+        ],
+        sticky: true,
+        duration: 600000,
+        priority: 'instant',
+    };
+}
+
 /** Isle connected to `provider` for the first time; `settings` opens where it can be turned off. */
 export function agentConnected(provider, look, settings) {
     return {

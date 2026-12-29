@@ -3512,12 +3512,19 @@ export class Controller {
                     this._deciding = null;
                     this._cancel('decide');
                     this._withdrawAlert(`task-ask:${action.id}`);
+                    if (action.question)
+                        this._voice.askFirst(null);
                     resolve(run);
                 },
             };
             this._deciding?.done(false);
             this._deciding = entry;
             this._later('decide', APPROVAL_MS, () => entry.done('unanswered'));
+            // A command's card comes from isled; this one is the island's own.
+            if (action.question) {
+                const {title, line, yes} = action.question;
+                this._voice.askFirst({id: action.id, status: 'waiting', why: title, detail: 'The assistant asks first', command: line, yes});
+            }
             if (this._voiceOpen)
                 this._setKeyboard(true);
             else
@@ -3528,7 +3535,8 @@ export class Controller {
     /** Run or Deny for the command, as an alert while the island is closed. */
     _askInAlert(action) {
         // Its buttons answer its own command, never one asked after it.
-        this._post(Alerts.taskAsks(action, this._botLook, run => this._deciding?.action === action && this._deciding.done(run)));
+        const alert = action.question ? Alerts.assistantAsks : Alerts.taskAsks;
+        this._post(alert(action, this._botLook, run => this._deciding?.action === action && this._deciding.done(run)));
     }
 
     /** Takes the alert with `key` away, shown or waiting its turn; one answered on screen goes once its answer
@@ -3656,7 +3664,7 @@ export class Controller {
         // An action may have closed it already; an open conversation stays until put away.
         if (!this._voiceOpen || this._voice.chatOpen)
             return;
-        if (this._voiceAnswered && !this._pointerOn)
+        if (this._voiceAnswered && !this._pointerOn && !this._deciding)
             this._later('voice-close', ms, () => this.collapse());
     }
 

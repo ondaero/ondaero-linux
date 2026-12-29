@@ -12,7 +12,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {TILES, answerIsLong, describeActions, failed, namesProject, outcomeOf, pictureRefusal, runnable, slotsFor, stoppable,
+import {TILES, answerIsLong, askThenAct, describeActions, failed, namesProject, outcomeOf, pictureRefusal, runnable, slotsFor, stoppable,
     streamedTurn, terminalLine} from './actionRules.js';
 import {Bot} from './bot.js';
 import {ROOM, withRoom} from './botIcon.js';
@@ -536,6 +536,10 @@ export const VoiceView = GObject.registerClass({
     // The command card as isled has it. Once over, it stays until the next request; in an open
     // conversation it is a line of the list instead (see ChatView).
     _syncCard(card) {
+        if (this._question) {
+            this.showCard(this._question);
+            return;
+        }
         const live = card && ['waiting', 'running'].includes(card.status);
         const asking = ['listening', 'transcribing'].includes(this._phase);
         // One that ended before this request is the last one's, which isled may still send (with an error).
@@ -578,6 +582,12 @@ export const VoiceView = GObject.registerClass({
             this._staleCardId = old.id;
         if (this.endedCard)
             this.showCard(null);
+    }
+
+    /** A yes or no to ask before an action (see `askThenAct`), over isled's card; null takes it away. */
+    askFirst(card) {
+        this._question = card;
+        this.showCard(card);
     }
 
     /** Whether the command card waits for Run or Deny (Enter and Esc answer it). */
@@ -1479,10 +1489,9 @@ function primarySelection() {
 // Each action the AI may answer with (see `Session::prompt` in isled); each returns what it did, for the AI.
 // `isle` holds the daemon, audio, notifications, the window in front (`target`), its `writer` and `closeThen`.
 const ACTIONS = {
+    // Asked first, with the whole address shown (`askThenAct`); so are the deletes below.
     open_url: ({url}) => {
-        if (!/^(https?|mailto):/i.test(url ?? ''))
-            return failed('not a web address');
-        openUri(url);
+        openUri(url.trim());
         return 'opened in the browser';
     },
     open_app: async ({app}, isle) => {
@@ -1597,6 +1606,8 @@ const ACTIONS = {
 const pending = new Set();
 /** Counts `stopPending` calls: actions started before one never go on after it. */
 let generation = 0;
+/** Counts the questions asked before an action, each a card of its own. */
+let questions = 0;
 
 /** Calls `callback` after `ms`, unless stopped first; returns the stop. */
 function after(ms, callback) {
@@ -2020,7 +2031,11 @@ export async function runActions(actions, isle) {
             break;
         let outcome;
         try {
-            outcome = ACTIONS[action.type] ? await ACTIONS[action.type](action, isle) : failed('unknown action');
+            outcome = Object.hasOwn(ACTIONS, action.type) ? await askThenAct(action, {
+                state: () => isle.daemon.state,
+                ask: question => isle.decide({id: `ask-${++questions}`, question}),
+                act: () => generation === started && ACTIONS[action.type](action, isle),
+            }) : failed('unknown action');
         } catch (e) {
             console.warn(`Isle: voice action ${action.type} failed: ${e.message}`);
             outcome = failed(e.message);

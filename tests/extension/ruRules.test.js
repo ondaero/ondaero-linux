@@ -125,3 +125,11 @@ test('signing in to an Ondaero account is Russian, every problem too; the e-mail
     assert.equal(tr('Sign out of this device'), 'Выйти на этом устройстве');
     assert.equal(tr('anna@example.com'), 'anna@example.com');
 });
+
+test('who wrote a comment and what the assistant asks are Russian, the names left alone', () => {
+    assert.equal(tr('Claude (AI) · Me'), 'Claude (ИИ) · Я');
+    assert.equal(tr('Night script (API key) · Анна'), 'Night script (ключ API) · Анна');
+    assert.equal(tr('Open example.com?'), 'Открыть example.com?');
+    assert.equal(tr('Delete this to-do?'), 'Удалить это дело?');
+    assert.equal(tr('No'), 'Нет');
+});

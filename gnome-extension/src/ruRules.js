@@ -910,6 +910,14 @@ const LINES = new Map([
 "Отклонить"
 ],
 [
+"Asking to open the page…",
+"Спрашивает, открыть ли страницу…"
+],
+[
+"No",
+"Нет"
+],
+[
 "Description",
 "Описание"
 ],
@@ -1476,6 +1484,26 @@ const LINES = new Map([
 [
 "Ondaero wants to run this",
 "Ondaero хочет выполнить это"
+],
+[
+"The assistant asks first",
+"Ассистент сначала спрашивает"
+],
+[
+"Delete this to-do?",
+"Удалить это дело?"
+],
+[
+"Delete this event?",
+"Удалить это событие?"
+],
+[
+"Delete this reminder?",
+"Удалить это напоминание?"
+],
+[
+"Start this e-mail?",
+"Начать это письмо?"
 ],
 [
 "Ondaero wants to run this · asks for your password",
@@ -5106,6 +5134,10 @@ const LINES = new Map([
 
 /** Lines with a number and a name inside, each made Russian whole. */
 const PATTERNS = [
+    // Who wrote a comment ("Claude (AI) · Me"), and what the assistant asks before it opens an address.
+    [/^([^·]+) \(AI\)$/u, '$1 (ИИ)'],
+    [/^([^·]+) \(API key\)$/u, '$1 (ключ API)'],
+    [/^Open (\S+\.\S+)\?$/u, 'Открыть $1?'],
     [/^Move (\d+) tasks from this device to the hub\?$/, (_m, n) => `Перенести на хаб задачи с этого устройства (${n})?`],
     [/^Move (\d+) tasks from this device to your account\?$/, (_m, n) => `Перенести в аккаунт задачи с этого устройства (${n})?`],
     [/^After (\d+) h you can sign in with a new e-mail code alone$/, (_m, n) => `Через ${n} ч можно будет войти только по новому коду из e-mail`],
