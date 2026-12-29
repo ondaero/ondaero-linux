@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {localId, newId, remoteNowPlaying, remoteOnShow, shownNowPlaying, taskActions, taskChanges, timerActions,
+import {localId, newId, noteTicks, remoteNowPlaying, remoteOnShow, shownNowPlaying, taskActions, taskChanges, timerActions,
     timerKey, timerMessage} from '../../gnome-extension/src/syncRules.js';
 
 const config = {focus_minutes: 25, short_break_minutes: 5, long_break_minutes: 15, sessions_before_long_break: 4,
@@ -51,6 +51,37 @@ test('tasks are shared both ways', () => {
     const gone = taskChanges([], book, 13, make);
     assert.deepEqual(gone, [{t: 'task', op: 'delete', id: 'x', updated_ms: 13}]);
     assert.match(newId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
+test("yesterday's done tasks leave this list, not everyone's", () => {
+    const today = new Date(2026, 11, 29).getTime();
+    const now = today + 60000;
+    const never = () => assert.fail('no new id');
+    const there = [{id: 'old', title: 'Old', done: true, done_at_ms: today - 5},
+        {id: 'new', title: 'New', done: true, done_at_ms: today + 5}];
+    const book = {shared: {1: 'old', 2: 'new'}, known: {}};
+    const items = [{id: 1, title: 'Old', done: true, done_at_ms: today - 5},
+        {id: 2, title: 'New', done: true, done_at_ms: today + 5}];
+    assert.deepEqual(taskActions(items, book, there, true, now), []);
+    // Midnight: isled let go of the old one. Nobody is told, and the server's copy does not bring it back.
+    assert.deepEqual(taskChanges(items.slice(1), book, now, never), []);
+    assert.deepEqual(taskActions(items.slice(1), book, there, true, now), []);
+    assert.deepEqual(taskChanges(items.slice(1), book, now, never), []);
+    // Deleted by hand: deleted.
+    assert.deepEqual(taskChanges([], book, now, never), [{t: 'task', op: 'delete', id: 'new', updated_ms: now}]);
+    // A book of an older version knows no times: nothing deleted.
+    assert.deepEqual(taskChanges([], {shared: {}, known: {a: ['A', true]}}, now, never), []);
+});
+
+test('ticked while the line was down and dropped since: still told', () => {
+    const today = new Date(2026, 11, 29).getTime();
+    const book = {shared: {1: 'a', 2: 'b'}, known: {a: ['A', false, null], b: ['B', false, null]}};
+    const items = [{id: 1, title: 'A', done: true, done_at_ms: today - 5}, {id: 2, title: 'B', done: false}];
+    assert.equal(noteTicks(items, book), true);
+    assert.equal(noteTicks(items, book), false);
+    const out = taskChanges(items.slice(1), book, today + 9, () => assert.fail('no new id'));
+    assert.deepEqual(out, [{t: 'task', op: 'put',
+        task: {id: 'a', title: 'A', done: true, done_at_ms: today - 5, updated_ms: today + 9}}]);
 });
 
 test('the song shown is the one playing', () => {
