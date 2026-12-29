@@ -746,8 +746,8 @@ const LINES = new Map([
 "Подключено"
 ],
 [
-"Connected Bluetooth devices and their battery; its tab shows while one is connected",
-"Подключённые Bluetooth-устройства и их заряд; вкладка видна, пока что-то подключено"
+"Connected devices and their battery; its tab shows while one is connected",
+"Подключённые устройства и их заряд; вкладка видна, пока что-то подключено"
 ],
 [
 "Controller",
