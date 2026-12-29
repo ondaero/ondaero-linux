@@ -191,6 +191,14 @@ export function heardLeave(state, spaceId, personId) {
     return state;
 }
 
+/** Whose words a comment is: the assistant or key that wrote it with someone's account, before the account's person. */
+export function commentAuthor(comment, me) {
+    const person = comment.by === me ? 'Me' : comment.by_name ?? '';
+    if (!comment.agent?.name)
+        return person;
+    return `${comment.agent.name} (${comment.agent.kind === 'oauth' ? 'AI' : 'API key'}) · ${person}`;
+}
+
 export function heardComment(state, comment) {
     const list = (state.comments[comment.task_id] ?? []).filter(c => c.id !== comment.id);
     state.comments[comment.task_id] = [...list, comment].sort((a, b) => a.created_ms - b.created_ms);

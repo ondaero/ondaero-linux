@@ -458,3 +458,11 @@ test('only owners and editors change columns, and only on a hub that keeps them'
     state.caps = {list_delete: true};
     assert.equal(R.canChangeColumns(state, list(state, 'l1')), false);
 });
+
+test('a comment names the assistant that wrote it with the account', () => {
+    const words = {by: 'p1', by_name: 'Anna'};
+    assert.equal(R.commentAuthor(words, 'p1'), 'Me');
+    assert.equal(R.commentAuthor({...words, agent: null}, 'p2'), 'Anna');
+    assert.equal(R.commentAuthor({...words, agent: {name: 'Claude', kind: 'oauth'}}, 'p1'), 'Claude (AI) · Me');
+    assert.equal(R.commentAuthor({...words, agent: {name: 'Script', kind: 'token'}}, 'p2'), 'Script (API key) · Anna');
+});

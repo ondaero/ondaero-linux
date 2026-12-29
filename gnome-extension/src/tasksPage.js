@@ -1202,7 +1202,7 @@ function taskEditor(window, link, id, toast, remove, onGone) {
     });
     showFiles();
 
-    // Comments, when the space is shared.
+    // Comments, when the space is shared or there are some already (an assistant's word).
     const talkGroup = new Adw.PreferencesGroup({title: 'Comments'});
     body.add(talkGroup);
     let talkRows = [];
@@ -1212,11 +1212,11 @@ function taskEditor(window, link, id, toast, remove, onGone) {
             talkGroup.remove(row);
         talkRows = [];
         talkGroup.remove(talkEntry);
-        talkGroup.visible = Rules.shared(state(), draft);
+        talkGroup.visible = Rules.shared(state(), draft) || Boolean(state().comments[id]?.length);
         const me = state().me?.person_id;
         for (const comment of state().comments[id] ?? []) {
             const row = new Adw.ActionRow({title: comment.text, use_markup: false, title_lines: 0,
-                subtitle: `${comment.by === me ? 'Me' : comment.by_name ?? ''} · ${momentName(comment.created_ms)}`});
+                subtitle: `${Rules.commentAuthor(comment, me)} · ${momentName(comment.created_ms)}`});
             if (comment.by === me && !viewer) {
                 const drop = deleteButton('Delete the comment');
                 drop.sensitive = link.online;
@@ -1239,8 +1239,7 @@ function taskEditor(window, link, id, toast, remove, onGone) {
     talkEntry.connect('apply', sendComment);
     talkEntry.connect('entry-activated', sendComment);
     showTalk();
-    if (Rules.shared(state(), draft))
-        link.askComments(id);
+    link.askComments(id);
 
     // Deleting it: from the header and at the end, back to the list with an Undo there (no question asked). What
     // was being typed is kept first, so Undo brings it back as it was.
