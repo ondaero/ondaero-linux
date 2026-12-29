@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {BATTERY_SIZES, LOW_BATTERY, batteryGeometry, batteryName, batteryState, boltPath, boltWidth, shownPercent}
+import {BATTERY_SIZES, LOW_BATTERY, batteryGeometry, batteryName, batteryState, boltPath, boltWidth, deviceStatus, shownPercent,
+    toldApart}
     from '../../gnome-extension/src/batteryRules.js';
 
 test('the number is the level rounded, kept within 0 to 100; no level shows nothing', () => {
@@ -74,4 +75,18 @@ test('the bolt is one closed shape in the box it was asked for', () => {
     assert.ok(Math.min(...xs) >= 10 - 0.5 && Math.max(...xs) <= 10 + boltWidth(8) + 0.5);
     assert.ok(Math.min(...ys) >= 4 - 0.5 && Math.max(...ys) <= 12 + 0.5);
     assert.ok(Math.abs(boltWidth(8) - 8 * 11.52 / 13.1) < 1e-9);
+});
+
+test('a device says it charges, that it is low, or only that it is connected', () => {
+    assert.equal(deviceStatus(80, false), 'Connected');
+    assert.equal(deviceStatus(null, false), 'Connected');
+    assert.equal(deviceStatus(0, false), 'Low battery');
+    assert.equal(deviceStatus(20, false), 'Low battery');
+    assert.equal(deviceStatus(5, true), 'Charging');
+});
+
+test('devices of one name are told apart by a number', () => {
+    const names = list => toldApart(list.map(name => ({name}))).map(device => device.name);
+    assert.deepEqual(names(['Mouse', 'Buds', 'Mouse', 'Mouse']), ['Mouse', 'Buds', 'Mouse (2)', 'Mouse (3)']);
+    assert.deepEqual(names([]), []);
 });

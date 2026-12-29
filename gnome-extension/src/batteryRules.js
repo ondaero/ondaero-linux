@@ -33,6 +33,23 @@ export function batteryState(percent, charging) {
     return percent <= LOW_BATTERY ? 'low' : 'normal';
 }
 
+/** What a device's card says under its name: a level on its way up is not low. */
+export function deviceStatus(percent, charging) {
+    if (charging)
+        return 'Charging';
+    return percent !== null && percent <= LOW_BATTERY ? 'Low battery' : 'Connected';
+}
+
+/** `devices` with those of one name told apart by a number after it: "Mouse", "Mouse (2)". */
+export function toldApart(devices) {
+    const seen = new Map();
+    return devices.map(device => {
+        const count = (seen.get(device.name) ?? 0) + 1;
+        seen.set(device.name, count);
+        return count > 1 ? {...device, name: `${device.name} (${count})`} : device;
+    });
+}
+
 /** What a screen reader says for it. */
 export function batteryName(percent, charging) {
     return `Battery ${percent}%${charging ? ', charging' : ''}`;
