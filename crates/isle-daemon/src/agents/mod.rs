@@ -179,7 +179,8 @@ impl Agents {
 
 /// Why `ai`'s alerts couldn't be turned on or off, in a line for the island, from the `error` logged.
 fn refusal(ai: Ai, error: &str) -> String {
-    ondaero_core::agents::refusal(ai.name(), error)
+    // The shared library still says the app's old name in one of them.
+    ondaero_core::agents::refusal(ai.name(), error).replacen("Isle ", "Ondaero ", 1)
 }
 
 /// Whether GNOME's screen is locked (its ScreenSaver says so within a second); unknown counts as not.
