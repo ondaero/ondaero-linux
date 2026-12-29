@@ -654,6 +654,9 @@ export class TasksLink {
                 return;
             }
             break;
+        case 'team_navigation_changed':
+            Rules.heardNavigation(state, message);
+            break;
         case 'team_plan_changed':
             if (state.personalPlan && state.tasks[message.task_id])
                 state.personalPlan[message.task_id] = message.day;

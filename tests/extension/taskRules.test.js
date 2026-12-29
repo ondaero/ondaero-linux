@@ -500,3 +500,23 @@ test('My day puts what matters first, and knows what is blocked', () => {
     R.heardHolder(state, mark('urgent', null));
     assert.deepEqual(R.marksOf(state, state.tasks.urgent), {priority: null, blocked: false});
 });
+
+test('the menu follows the person\'s own order, and an older hub\'s as it was', () => {
+    const state = R.emptyState();
+    const message = {me: {person_id: 'p1'}, tasks: [], members: [],
+        spaces: [{id: 'home', name: 'Personal'}, {id: 'a', name: 'Bakery'}, {id: 'b', name: 'PIXEL'}, {id: 'c', name: 'Fun'}],
+        lists: [{id: 'h', space_id: 'home', default: true}, {id: 'a1', space_id: 'a'}, {id: 'b1', space_id: 'b'},
+            {id: 'c1', space_id: 'c'}, {id: 'c2', space_id: 'c'}]};
+    const ids = () => {
+        const {spaces, lists} = R.inMenuOrder(state);
+        return [spaces.map(s => s.id).join(), lists.map(l => l.id).join()];
+    };
+    R.heardWelcome(state, message);
+    R.heardNavigation(state, {spaces: ['c']});
+    assert.deepEqual(ids(), ['home,a,b,c', 'h,a1,b1,c1,c2']);
+    R.heardWelcome(state, {...message, team_capabilities: {navigation: true},
+        navigation: {spaces: ['c'], pinned_spaces: ['b'], pinned_lists: ['c2', 'gone']}});
+    assert.deepEqual(ids(), ['home,b,c,a', 'c2,h,b1,c1,a1']);
+    R.heardNavigation(state, {spaces: [], pinned_spaces: [], pinned_lists: []});
+    assert.deepEqual(ids(), ['home,a,b,c', 'h,a1,b1,c1,c2']);
+});

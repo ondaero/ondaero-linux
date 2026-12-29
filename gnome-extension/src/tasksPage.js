@@ -90,7 +90,7 @@ function viewsOf(state) {
     // Ondaero's views translated, lists' names as typed.
     const views = [['myday', say('My day')], ['week', say('Next 7 days')], ['all', say('All tasks')]];
     const many = new Set(state.lists.map(l => l.space_id)).size > 1;
-    for (const list of state.lists) {
+    for (const list of Rules.inMenuOrder(state).lists) {
         const space = state.spaces.find(s => s.id === list.space_id);
         views.push([`list:${list.id}`, many && space ? `${space.name} · ${list.name}` : list.name]);
     }
@@ -425,7 +425,7 @@ export function tasksPage(window, settings, shared = {}) {
 
     const fill = () => {
         rebuild = 0;
-        const offered = link.state.spaces.map(({id, name}) => [id, name]);
+        const offered = Rules.inMenuOrder(link.state).spaces.map(({id, name}) => [id, name]);
         if (JSON.stringify(offered) !== JSON.stringify(spaces)) {
             spaces = offered;
             if (!spaces.some(([id]) => id === spaceId))

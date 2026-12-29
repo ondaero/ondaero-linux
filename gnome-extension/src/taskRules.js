@@ -13,7 +13,8 @@ export const MAX_SUBTASKS = 100;
 /** Nothing kept yet. */
 export function emptyState() {
     return {me: null, spaces: [], members: [], lists: [], tasks: {}, unsent: {}, comments: {}, online: false,
-        offset: 0, at: 0, caps: null, personalPlan: null, planPending: {}, listDeletes: {}};
+        offset: 0, at: 0, caps: null, personalPlan: null, planPending: {}, listDeletes: {},
+        navigation: null};
 }
 
 /** Local-only planner data, never pending for a later Hub sign-in. */
@@ -36,7 +37,7 @@ export function stateOf(json) {
     const object = value => value && typeof value === 'object' && !Array.isArray(value);
     for (const key of ['tasks', 'unsent', 'comments', 'planPending', 'listDeletes'])
         state[key] = object(state[key]) ? state[key] : {};
-    for (const key of ['caps', 'personalPlan'])
+    for (const key of ['caps', 'personalPlan', 'navigation'])
         state[key] = object(state[key]) ? state[key] : null;
     return state;
 }
@@ -130,6 +131,7 @@ export function heardWelcome(state, message) {
     // What the hub can do besides tasks; an older hub says nothing (and drops what it does not know).
     const caps = message.team_capabilities;
     state.caps = caps && typeof caps === 'object' && !Array.isArray(caps) ? {...caps} : null;
+    state.navigation = state.caps?.navigation === true ? navigationOf(message.navigation) : null;
     if (Array.isArray(message.spaces))
         state.spaces = message.spaces;
     if (Array.isArray(message.members))
@@ -158,6 +160,34 @@ export function heardWelcome(state, message) {
     state.tasks = server;
     state.unsent = still;
     return state;
+}
+
+/** How the person keeps their menu on all of their devices (the hub's docs/navigation.md), as far as it is used here. */
+function navigationOf(json) {
+    const ids = key => Array.isArray(json?.[key]) ? json[key].filter(id => typeof id === 'string') : [];
+    return {spaces: ids('spaces'), pinned_spaces: ids('pinned_spaces'), pinned_lists: ids('pinned_lists')};
+}
+
+/** The person changed it on another device; a hub that does not keep it says nothing. */
+export function heardNavigation(state, message) {
+    if (state.navigation)
+        state.navigation = navigationOf(message);
+    return state;
+}
+
+/** The spaces and lists in the person's own order: what they pinned, then the rest space by space. */
+export function inMenuOrder(state) {
+    const {spaces, lists, navigation} = state;
+    if (!navigation)
+        return {spaces, lists};
+    const place = (ids, id) => ids.includes(id) ? ids.indexOf(id) : ids.length;
+    const personal = lists.find(list => list.default)?.space_id;
+    const by = (...keys) => (a, b) => keys.reduce((so, key) => so || key(a) - key(b), 0);
+    const ordered = [...spaces].sort(by(space => space.id === personal ? 0 : 1,
+        space => place(navigation.pinned_spaces, space.id), space => place(navigation.spaces, space.id)));
+    const at = ordered.map(space => space.id);
+    return {spaces: ordered, lists: [...lists].sort(by(list => place(navigation.pinned_lists, list.id),
+        list => place(at, list.space_id)))};
 }
 
 export function heardList(state, list) {
