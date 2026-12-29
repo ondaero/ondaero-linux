@@ -33,11 +33,43 @@ export function batteryState(percent, charging) {
     return percent <= LOW_BATTERY ? 'low' : 'normal';
 }
 
-/** What a device's card says under its name: a level on its way up is not low. */
-export function deviceStatus(percent, charging) {
+/** What a device's card says under its name: a level on its way up is not low, nor is one read a while ago
+ * (`now` false: the device sleeps or is off). `level` is the word of a device that says no percentage. */
+export function deviceStatus(percent, charging, {level = null, now = true} = {}) {
     if (charging)
         return 'Charging';
+    if (!now)
+        return percent === null && level === null ? 'Asleep or off' : 'Last reading';
+    if (level === 'low' || level === 'critical')
+        return 'Low battery';
     return percent !== null && percent <= LOW_BATTERY ? 'Low battery' : 'Connected';
+}
+
+/** What stands where the battery would: a device's own word for its level, or that it says nothing. */
+export function levelWord(level) {
+    return {
+        critical: 'Almost empty',
+        low: 'Low',
+        normal: 'Normal charge',
+        high: 'High charge',
+        full: 'Fully charged',
+    }[level] ?? 'No battery info';
+}
+
+/** The devices of `system` (isled's state): Bluetooth ones, then those on a receiver or a cable. One in both is
+ * shown once, known by its address, its battery taken from the other where Bluetooth says none. */
+export function systemDevices(system) {
+    const others = system?.devices ?? [];
+    const taken = new Set();
+    const bluetooth = (system?.bluetooth ?? []).map(device => {
+        const address = device.path.match(/dev_([0-9A-F_]{17})$/i)?.[1].replaceAll('_', ':').toUpperCase();
+        const same = address && others.find(other => other.address === address);
+        if (!same)
+            return device;
+        taken.add(same);
+        return shownPercent(device.battery) === null ? {...same, ...device, battery: same.battery} : device;
+    });
+    return [...bluetooth, ...others.filter(other => !taken.has(other))];
 }
 
 /** `devices` with those of one name told apart by a number after it: "Mouse", "Mouse (2)". */

@@ -6,6 +6,17 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **GNOME: more devices on the Devices page.** A mouse, keyboard, headset or game controller on a receiver or a
+  cable shows there with its battery when the system (UPower) knows it, not only Bluetooth ones. One that says only
+  a level has it in words, and one asleep keeps its last battery, said to be the last.
+
+### Fixed
+
+- **A battery the system cannot read is no longer 0%**, and a Bluetooth device that stops telling its battery no
+  longer keeps the old one.
+
 ## [1.9.1] - 2026-12-18
 
 ### Changed

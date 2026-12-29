@@ -3,6 +3,7 @@
 
 mod bluetooth;
 mod camera;
+mod devices;
 mod network;
 mod power;
 pub mod sleep;
@@ -36,6 +37,8 @@ pub struct SystemState {
     pub battery: Option<Battery>,
     pub network: Network,
     pub bluetooth: Vec<BluetoothDevice>,
+    /// Other devices with a battery of their own: a mouse or keyboard on a receiver, a controller.
+    pub devices: Vec<devices::PoweredDevice>,
     /// A camera is open in some app (privacy indicator).
     pub camera_in_use: bool,
 }
@@ -134,6 +137,10 @@ pub fn spawn_watchers(system: Connection, iface: InterfaceRef<SystemService>) {
     let (bus, state) = (system.clone(), iface.clone());
     supervise("bluetooth", on_bus(BLUEZ), move || {
         bluetooth::watch(bus.clone(), state.clone())
+    });
+    let (bus, state) = (system.clone(), iface.clone());
+    supervise("devices", on_bus(UPOWER), move || {
+        devices::watch(bus.clone(), state.clone())
     });
     supervise("camera", None, move || camera::watch(iface.clone()));
 }

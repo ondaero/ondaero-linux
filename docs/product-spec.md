@@ -887,7 +887,8 @@ spans. `isled` keeps 30 days in `~/.local/share/isle/app-usage.json`, and
 only GNOME Shell may report, read or clear them. Settings → Pages → Apps
 clears them.
 
-**Devices**: the connected Bluetooth devices' batteries. Off until its
+**Devices**: the connected devices' batteries: Bluetooth ones, and those on a receiver or a cable
+whose battery the system knows (UPower). Off until its
 switch in Settings → Pages → Tabs is on; then its tab (headphones) shows only while
 a device is connected, and goes with the last one (the island moves to the
 next page if it was open). A card per device, every card alike, in the order
@@ -899,7 +900,8 @@ and the dot in red at 20% or less); then its battery: a small battery (30 × 14)
 with its percentage inside ("72", tabular figures), filled from the left to the
 level in white, red at 20% or less, the number dark over the fill and white past
 it, right-aligned so the batteries line up (#135). A
-device that reports no battery says "No battery info" there instead. The
+device that says only a level has it in words ("Normal charge"), one that reports nothing "No battery info".
+A device asleep or off keeps its last battery with "Last reading" under its name, never "Low battery". The
 battery and the level keep their width and the name gives way ("…"), so
 nothing overlaps. Only how the cards sit changes with how many there are,
 always from the page's top, 52 px tall and 8 px apart: up to three, a row each

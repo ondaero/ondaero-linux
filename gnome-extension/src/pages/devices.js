@@ -8,7 +8,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {VERTICAL, px} from '../compat.js';
-import {BATTERY_SIZES, deviceStatus, shownPercent, toldApart} from '../batteryRules.js';
+import {BATTERY_SIZES, deviceStatus, levelWord, shownPercent, systemDevices, toldApart} from '../batteryRules.js';
 import {BatteryPill, deviceIcon, icon, label} from '../widgets.js';
 import {Page} from './page.js';
 import * as RemoteDevices from '../remoteDevices.js';
@@ -121,22 +121,28 @@ class DeviceCard extends St.BoxLayout {
         /** The level shown: null with none, undefined at first. */
         this._percent = undefined;
         this._charging = false;
+        this._level = null;
+        this._now = true;
     }
 
-    /** Shows `device` ({name, icon, battery, charging}) as it is now; a new level only redraws the battery. */
+    /** Shows `device` ({name, icon, battery, charging, level, now}) as it is now; a new level only redraws the battery. */
     update(device) {
         this._icon.gicon = icon(deviceIcon(device.icon));
         this._name.text = device.name;
         const percent = shownPercent(device.battery);
         const charging = device.charging === true;
-        if (percent === this._percent && charging === this._charging)
+        const {level = null, now = true} = device;
+        if (percent === this._percent && charging === this._charging && level === this._level && now === this._now)
             return;
         this._percent = percent;
         this._charging = charging;
+        this._level = level;
+        this._now = now;
         const known = percent !== null;
         this._battery.setLevel(percent, charging);
+        this._none.text = levelWord(level);
         this._none.visible = !known;
-        const status = deviceStatus(percent, charging);
+        const status = deviceStatus(percent, charging, {level, now});
         this._status.text = status;
         if (status === 'Low battery')
             this.add_style_class_name('low');
@@ -155,7 +161,7 @@ class DevicesPage extends Page {
             height,
         });
         this.name = 'devices';
-        /** Cards by the device's BlueZ path, in the order isled lists them. */
+        /** Cards by the device's path (BlueZ's, UPower's, the hub's), in the order isled lists them. */
         this._cards = new Map();
         this._dense = false;
 
@@ -199,7 +205,7 @@ class DevicesPage extends Page {
     /** A card per connected device, kept and updated in place as their batteries change; laid out anew only when
      * how many there are changes. */
     _update() {
-        const devices = toldApart([...this.daemon.state.system?.bluetooth ?? [], ...RemoteDevices.list()]);
+        const devices = toldApart([...systemDevices(this.daemon.state.system), ...RemoteDevices.list()]);
         const had = this._cards.size > 0;
         const paths = new Set(devices.map(device => device.path));
         for (const [path, card] of this._cards) {

@@ -389,7 +389,7 @@ Whether a newer Isle is out: GitHub's latest release, looked up at most once a d
 
 | Member | Signature | |
 |---|---|---|
-| `State` | `s` | `{battery: {percent (a whole number), plugged, charging} or null, network: {connected, connection, name}, bluetooth: [{path, name, icon, battery}], camera_in_use}` |
+| `State` | `s` | `{battery: {percent (a whole number), plugged, charging} or null, network: {connected, connection, name}, bluetooth: [{path, name, icon, battery}], devices: [{path, name, icon, battery, level, charging, now, address}], camera_in_use}`. `devices` are the other devices UPower knows (a mouse on a receiver, a controller): `level` (`critical`, `low`, `normal`, `high`, `full`) is there instead of `battery` when the device says no percentage, `now` is false while it sleeps or is off and its battery is the last one read, `address` is its Bluetooth address if it has one. |
 | `Event(s json)` | signal | One of `{kind: "power", plugged, percent}`, `{kind: "battery_low", percent}`, `{kind: "battery_full"}`, `{kind: "network", connected, connection, name}`, `{kind: "bluetooth", connected, device}`, `{kind: "bluetooth_low", device}` (a connected device's battery went under 20, 10 or 5%, `device.battery` its level now: once per level on the way down, again once it has charged more than 5 points above it). |
 
 ## io.github.zickrian.isle.ShelfWindow1
