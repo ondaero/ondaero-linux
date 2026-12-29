@@ -20,7 +20,7 @@ import * as HubLink from './hubLink.js';
 import {signedInNotice} from './cloudRules.js';
 import {formatCheck, keptJoin, pendingJoins} from './onboardingRules.js';
 import * as Transfers from './transfers.js';
-import {mediaMessage, remoteNowPlaying, remoteOnShow, taskActions, taskChanges, timerActions, timerKey,
+import {mediaMessage, noteTicks, remoteNowPlaying, remoteOnShow, taskActions, taskChanges, timerActions, timerKey,
     timerMessage, focusQuiet} from './syncRules.js';
 
 const {readConfig, writeConfig} = HubLink;
@@ -564,7 +564,7 @@ export class Sync {
 
     async _tasksThere(tasks, whole) {
         const items = this._daemon.state.tasks ?? [];
-        const actions = taskActions(items, this._book, tasks, whole);
+        const actions = taskActions(items, this._book, tasks, whole, this._serverNow());
         // Added: each new one's id is its shared one's.
         const calls = actions.map(([method, ...args]) => method === 'Add' ? ['Add', args[0]] : [method, ...args]);
         const results = await this._apply('todo', calls);
@@ -596,6 +596,8 @@ export class Sync {
     }
 
     _tasksHere() {
+        if (!this._online && noteTicks(this._daemon.state.tasks, this._book))
+            this._saveBook();
         if (!this._online || this._applying)
             return;
         const messages = taskChanges(this._daemon.state.tasks ?? [], this._book, this._serverNow());
