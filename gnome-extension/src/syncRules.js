@@ -62,6 +62,12 @@ export function newId(random = Math.random) {
     return `${part(8)}-${part(4)}-4${part(3)}-a${part(3)}-${part(12)}`;
 }
 
+/** isled keeps at most so many characters of a title (todo.rs); the server may have more. */
+const TITLE_MAX = 200;
+
+/** A task's title as isled can hold it. */
+const shownTitle = title => [...String(title ?? '')].slice(0, TITLE_MAX).join('').trim();
+
 /**
  * What the other devices have yet to hear of the tasks here (isled's list, `[{id, title, done, done_at_ms}]`):
  * `book` = {shared: {localId: sharedId}, known: {sharedId: [title, done, doneAt]}, ticked}, brought up to date.
@@ -69,8 +75,11 @@ export function newId(random = Math.random) {
  *
  * isled drops the tasks done before today from its list each midnight. That is this computer's list only: they are
  * forgotten here, not deleted for everyone. Without a time it is not known which of the two it was: not deleted.
+ *
+ * `seen`: the shared tasks that were on isled's list since it last came (`noteSeen`). One never on it was not removed
+ * by the person: isled refused it, or lost its list. It is forgotten here and stays for everyone.
  */
-export function taskChanges(items, book, now, makeId = newId) {
+export function taskChanges(items, book, now, makeId = newId, seen = null) {
     const out = [];
     const here = new Set();
     for (const item of items ?? []) {
@@ -82,7 +91,7 @@ export function taskChanges(items, book, now, makeId = newId) {
         here.add(id);
         delete book.ticked?.[id];
         const known = book.known[id];
-        if (known && known[0] === item.title && known[1] === Boolean(item.done))
+        if (known && shownTitle(known[0]) === item.title && known[1] === Boolean(item.done))
             continue;
         book.known[id] = [item.title, Boolean(item.done), item.done_at_ms ?? null];
         out.push({
@@ -103,11 +112,14 @@ export function taskChanges(items, book, now, makeId = newId) {
                 t: 'task', op: 'put',
                 task: {id, title: ticked[0], done: true, done_at_ms: ticked[1], updated_ms: now},
             });
+        } else if (seen && !seen.has(id) && !book.gone?.[id]) {
+            continue;
         } else if (!done || doneAt >= today) {
             out.push({t: 'task', op: 'delete', id, updated_ms: now});
         }
     }
     delete book.ticked;
+    delete book.gone;
     // The ids of tasks gone, forgotten.
     const ids = new Set((items ?? []).map(item => String(item.id)));
     for (const local of Object.keys(book.shared)) {
@@ -138,6 +150,36 @@ export function noteTicks(items, book) {
     return changed;
 }
 
+/**
+ * Notes in `seen` (a Set) which shared tasks isled has. While the line is down (`offline`) one that was there and is
+ * not any more is noted in `book`, to be told also after a restart of the Shell. Whether `book` changed.
+ */
+export function noteSeen(items, book, seen, offline) {
+    const here = new Set(items.map(item => book.shared[item.id]).filter(Boolean));
+    let changed = false;
+    for (const id of offline ? seen : []) {
+        if (!here.has(id) && book.known[id] && !book.gone?.[id]) {
+            book.gone = {...book.gone, [id]: true};
+            changed = true;
+        }
+    }
+    for (const id of here)
+        seen.add(id);
+    return changed;
+}
+
+/** The server's `tasks` as they will be once it has taken this computer's `messages` (`taskChanges`). */
+export function withOwn(tasks, messages) {
+    const all = new Map(tasks.map(task => [task.id, task]));
+    for (const message of messages) {
+        if (message.op === 'delete')
+            all.delete(message.id);
+        else
+            all.set(message.task.id, {...all.get(message.task.id), ...message.task});
+    }
+    return [...all.values()];
+}
+
 /** The local id of a task shared as `sharedId`, or null. */
 export function localId(book, sharedId) {
     const found = Object.entries(book.shared).find(([, id]) => id === sharedId);
@@ -159,13 +201,14 @@ export function taskActions(items, book, tasks, whole, now = Date.now()) {
             delete book.known[task.id];
             continue;
         }
-        book.known[task.id] = [task.title, Boolean(task.done), task.done_at_ms ?? null];
+        const title = shownTitle(task.title);
+        book.known[task.id] = [title, Boolean(task.done), task.done_at_ms ?? null];
         if (!item) {
-            actions.push(['Add', task.title, task.id, Boolean(task.done)]);
+            actions.push(['Add', title, task.id, Boolean(task.done)]);
             continue;
         }
-        if (task.title && item.title !== task.title)
-            actions.push(['Rename', id, task.title]);
+        if (title && item.title !== title)
+            actions.push(['Rename', id, title]);
         if (Boolean(item.done) !== Boolean(task.done))
             actions.push(['SetDone', id, Boolean(task.done)]);
     }

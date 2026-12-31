@@ -20,8 +20,8 @@ import * as HubLink from './hubLink.js';
 import {signedInNotice} from './cloudRules.js';
 import {formatCheck, keptJoin, pendingJoins} from './onboardingRules.js';
 import * as Transfers from './transfers.js';
-import {mediaMessage, noteTicks, remoteNowPlaying, remoteOnShow, taskActions, taskChanges, timerActions, timerKey,
-    timerMessage, focusQuiet} from './syncRules.js';
+import {mediaMessage, noteSeen, noteTicks, remoteNowPlaying, remoteOnShow, taskActions, taskChanges, timerActions, timerKey,
+    timerMessage, focusQuiet, withOwn} from './syncRules.js';
 
 const {readConfig, writeConfig} = HubLink;
 const RETRY_SECONDS = 5;
@@ -124,6 +124,12 @@ export class Sync {
         this._applying = 0;
         this._settles = new Set();
         this._book = this._loadBook();
+        /** The shared tasks isled had since its list last came: only one of these can have been removed here. */
+        this._seenTasks = new Set();
+        /** isled was away while the server told of tasks, or lost its list: the server is asked for all again. */
+        this._tasksMissed = false;
+        /** The server's tasks are taken in one after another: two at once would add the same one twice. */
+        this._taskTurn = Promise.resolve();
         daemon.onRemoteMedia = (device, method) => this._remoteMedia(device, method);
         this._daemonIds = [
             daemon.connect('changed', (_daemon, key) => {
@@ -534,9 +540,14 @@ export class Sync {
     }
 
     _timerHere() {
+        const here = this._daemon.state.pomodoro;
+        if (!this._online && here && this._server && !focusQuiet(here, this._settings)) {
+            // The focus ended while the line is down: the banners do not wait for it.
+            this._server = null;
+            this._quiet(false);
+        }
         if (!this._online || this._applying)
             return;
-        const here = this._daemon.state.pomodoro;
         const config = this._daemon.state.pomodoroConfig;
         if (!here || !config)
             return;
@@ -562,45 +573,94 @@ export class Sync {
         writeConfig('sync-tasks.json', JSON.stringify(this._book));
     }
 
-    async _tasksThere(tasks, whole) {
-        const items = this._daemon.state.tasks ?? [];
+    _inTurn(work) {
+        this._taskTurn = this._taskTurn.then(() => this._destroyed ? null : work())
+            .catch(e => console.warn(`Isle: sync tasks: ${e.message}`));
+    }
+
+    _tasksThere(tasks, whole) {
+        this._inTurn(() => this._takeTasks(tasks, whole));
+    }
+
+    async _takeTasks(tasks, whole) {
+        const items = this._daemon.state.tasks;
+        if (!Array.isArray(items)) {
+            this._tasksMissed = true;
+            return;
+        }
+        if (whole) {
+            // What was done here while the line was down is told first: the server's list does not undo it.
+            const own = taskChanges(items, this._book, this._serverNow(), undefined, this._seenTasks);
+            for (const message of own)
+                this._send(message);
+            tasks = withOwn(tasks, own);
+        }
         const actions = taskActions(items, this._book, tasks, whole, this._serverNow());
         // Added: each new one's id is its shared one's.
         const calls = actions.map(([method, ...args]) => method === 'Add' ? ['Add', args[0]] : [method, ...args]);
         const results = await this._apply('todo', calls);
-        actions.forEach(([method, , shared, done], i) => {
-            if (method !== 'Add' || results[i] === null || results[i] === undefined)
+        const done = [];
+        actions.forEach(([method, , shared, ticked], i) => {
+            if (method !== 'Add')
                 return;
+            if (results[i] === null || results[i] === undefined) {
+                // Refused: it is not here, which is not a removal.
+                delete this._book.known[shared];
+                return;
+            }
             const id = Number(Array.isArray(results[i]) ? results[i][0] : results[i]);
             this._book.shared[id] = shared;
-            if (done)
-                this._apply('todo', [['SetDone', id, true]]);
+            this._seenTasks.add(shared);
+            if (ticked)
+                done.push(['SetDone', id, true]);
         });
         for (const [method, local] of actions) {
             if (method === 'Remove')
                 delete this._book.shared[local];
         }
         this._saveBook();
+        await this._apply('todo', done);
         if (whole)
             this._tasksHere();
     }
 
     _taskDeleted(shared) {
+        this._inTurn(() => this._takeDeleted(shared));
+    }
+
+    async _takeDeleted(shared) {
         delete this._book.known[shared];
         const found = Object.entries(this._book.shared).find(([, id]) => id === shared);
         if (found) {
             delete this._book.shared[found[0]];
-            this._apply('todo', [['Remove', Number(found[0])]]);
+            this._saveBook();
+            await this._apply('todo', [['Remove', Number(found[0])]]);
         }
         this._saveBook();
     }
 
     _tasksHere() {
-        if (!this._online && noteTicks(this._daemon.state.tasks, this._book))
+        const items = this._daemon.state.tasks;
+        if (!Array.isArray(items)) {
+            // isled stopped: its tasks are not here, nobody removed them.
+            this._seenTasks.clear();
+            this._tasksMissed = true;
+            return;
+        }
+        const noted = noteSeen(items, this._book, this._seenTasks, !this._online);
+        if (!this._online && (noteTicks(items, this._book) || noted))
             this._saveBook();
+        if (this._tasksMissed) {
+            this._tasksMissed = false;
+            if (this._online) {
+                // The line opened anew brings every task again.
+                this._connection.close(Soup.WebsocketCloseCode.NORMAL, null);
+                return;
+            }
+        }
         if (!this._online || this._applying)
             return;
-        const messages = taskChanges(this._daemon.state.tasks ?? [], this._book, this._serverNow());
+        const messages = taskChanges(items, this._book, this._serverNow(), undefined, this._seenTasks);
         if (messages.length === 0)
             return;
         this._saveBook();

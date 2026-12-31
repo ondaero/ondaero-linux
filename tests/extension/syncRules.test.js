@@ -84,6 +84,24 @@ test('ticked while the line was down and dropped since: still told', () => {
         task: {id: 'a', title: 'A', done: true, done_at_ms: today - 5, updated_ms: today + 9}}]);
 });
 
+test('a task isled never had is not deleted for everyone', () => {
+    const book = {shared: {}, known: {a: ['A', false, null], b: ['B', false, null]}};
+    assert.deepEqual(taskChanges([], book, 5, newId, new Set(['b'])),
+        [{t: 'task', op: 'delete', id: 'b', updated_ms: 5}]);
+    assert.deepEqual(book.known, {});
+});
+
+test('a title longer than isled keeps stays whole for the others', () => {
+    const long = 'x'.repeat(300);
+    const book = {shared: {}, known: {}};
+    const [[method, title, id]] = taskActions([], book, [{id: 'a', title: long, done: false}], false);
+    assert.deepEqual([method, title.length, id], ['Add', 200, 'a']);
+    book.shared[1] = 'a';
+    const items = [{id: 1, title, done: false}];
+    assert.deepEqual(taskChanges(items, book, 5), []);
+    assert.deepEqual(taskActions(items, book, [{id: 'a', title: long, done: false}], true), []);
+});
+
 test('the song shown is the one playing', () => {
     const media = {
         phone: {title: 'A', playing: true, at_ms: 1},
