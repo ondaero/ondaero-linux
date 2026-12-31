@@ -807,15 +807,19 @@ function taskEditor(window, link, id, toast, remove, onGone) {
         return null;
     const viewer = Rules.viewOnly(state(), draft);
     let typing = 0;
+    // The fields take in what another device changed: not an edit made here.
+    let syncing = false;
 
     const save = () => {
-        if (viewer || !state().tasks[id])
+        if (syncing || viewer || !state().tasks[id])
             return;
         // Its column as the hub last said it: changed only from the Column row, which puts at once.
         const now = state().tasks[id];
         link.put({...draft, attachments: now.attachments, column_id: now.column_id});
     };
     const later = () => {
+        if (syncing)
+            return;
         if (typing)
             GLib.source_remove(typing);
         typing = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 700, () => {
@@ -858,7 +862,7 @@ function taskEditor(window, link, id, toast, remove, onGone) {
         active: draft.pinned});
     pinned.connect('notify::active', () => {
         draft.pinned = pinned.active;
-        if (pinned.active && !Rules.personalDayOf(state(), draft) && !link.plan(id, today()))
+        if (!syncing && pinned.active && !Rules.personalDayOf(state(), draft) && !link.plan(id, today()))
             draft.plan_day = today();
         save();
     });
@@ -1284,6 +1288,32 @@ function taskEditor(window, link, id, toast, remove, onGone) {
     });
     window.push_subpage(navigation);
 
+    // Every field as `task` has it: one left as it was would put the old words back with the next letter typed.
+    const showFields = task => {
+        syncing = true;
+        const text = (row, value) => {
+            if (row.text !== value)
+                row.text = value;
+        };
+        text(title, task.title);
+        done.active = task.done;
+        pinned.active = task.pinned;
+        text(note.buffer, task.note ?? '');
+        text(dueTime, task.due_time ?? '');
+        due.enable_expansion = Boolean(task.due_date);
+        dueButton.label = dayName(task.due_date ?? today());
+        if (task.remind_at_ms) {
+            remindDay = Rules.dayOf(new Date(task.remind_at_ms));
+            remindTime = timeOfMoment(task.remind_at_ms);
+            remindButton.label = dayName(remindDay);
+            text(remindTimeRow, remindTime);
+        }
+        repeat.selected = task.remind_repeat ? Rules.REPEATS.indexOf(task.remind_repeat) + 1 : 0;
+        remind.enable_expansion = Boolean(task.remind_at_ms);
+        draft = copy(task);
+        syncing = false;
+    };
+
     return {
         flush,
         stateChanged() {
@@ -1294,9 +1324,7 @@ function taskEditor(window, link, id, toast, remove, onGone) {
             }
             // The hub's word on what is not being typed: files, and who may be given it.
             if (!typing && !(id in state().unsent) && !sameTask(task, draft)) {
-                draft = copy(task);
-                done.active = draft.done;
-                pinned.active = draft.pinned;
+                showFields(task);
                 showTags();
                 showSteps();
             }

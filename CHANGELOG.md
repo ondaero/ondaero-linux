@@ -6,6 +6,15 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Shared tasks are never deleted for everyone because Ondaero's own service stopped, was updated, lost its list or could not
+  keep a task (a title over 200 characters, more than 500 tasks). Only what you remove yourself is removed for the others.
+- What you tick, rename or remove without a connection is told to the others when it is back, and not undone.
+- A new task changed at once on another device no longer appears twice.
+- An open task page shows what others change meanwhile, so that your next letter does not bring the old text back.
+- Banners come back when a focus ends while the connection is down.
+
 ## [1.10.0] - 2026-12-29
 
 ### Added
