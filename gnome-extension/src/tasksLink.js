@@ -114,7 +114,9 @@ export class TasksLink {
             if (personal && task.plan_day)
                 Rules.planHere(this.state, task.id, task.plan_day);
         }
-        HubLink.writeConfig(HubLink.taskCacheFile(null), '');
+        // Gone from here only once what waits for the hub is on the disk; moved again they keep their ids.
+        if (this._saveNow())
+            HubLink.writeConfig(HubLink.taskCacheFile(null), '');
         console.log(`Ondaero tasks: moved ${tasks.length} local tasks to the hub`);
         this._sendPlans();
         this._changed('state');
@@ -739,8 +741,8 @@ export class TasksLink {
     _saveNow() {
         // The hub left (its file taken away with it) or changed since: this state is no longer kept anywhere.
         if (HubLink.taskCacheFile(HubLink.loadHub()) !== this._cache)
-            return;
+            return false;
         const {comments: _thread, holders: _h, marks: _m, online: _o, ...kept} = this.state;
-        HubLink.writeConfig(this._cache, JSON.stringify(kept));
+        return HubLink.writeConfig(this._cache, JSON.stringify(kept));
     }
 }

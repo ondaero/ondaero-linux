@@ -35,14 +35,17 @@ export function readConfig(name) {
     }
 }
 
+/** Whether `text` was saved. */
 export function writeConfig(name, text) {
     try {
         GLib.mkdir_with_parents(CONFIG_DIR, 0o700);
         // Tokens among them: for this user's eyes only.
         GLib.file_set_contents_full(GLib.build_filenamev([CONFIG_DIR, name]), new TextEncoder().encode(text),
             GLib.FileSetContentsFlags.CONSISTENT, 0o600);
+        return true;
     } catch (e) {
         console.warn(`Ondaero: ${name} not saved: ${e.message}`);
+        return false;
     }
 }
 

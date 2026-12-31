@@ -13,6 +13,7 @@ All notable changes to Isle are listed here. The format follows
 - What you tick, rename or remove without a connection is told to the others when it is back, and not undone.
 - A new task changed at once on another device no longer appears twice.
 - An open task page shows what others change meanwhile, so that your next letter does not bring the old text back.
+- Tasks moved to your hub leave this computer's own list only after they are saved for the hub.
 - Banners come back when a focus ends while the connection is down.
 
 ## [1.10.0] - 2026-12-29
