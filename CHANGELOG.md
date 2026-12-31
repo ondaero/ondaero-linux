@@ -6,6 +6,8 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-31
+
 ### Fixed
 
 - Shared tasks are never deleted for everyone because Ondaero's own service stopped, was updated, lost its list or could not
@@ -2855,7 +2857,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/ondaero/ondaero-linux/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/ondaero/ondaero-linux/compare/v1.10.1...HEAD
+[1.10.1]: https://github.com/ondaero/ondaero-linux/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/ondaero/ondaero-linux/compare/v1.9.2...v1.10.0
 [1.9.2]: https://github.com/ondaero/ondaero-linux/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/ondaero/ondaero-linux/compare/v1.9.0...v1.9.1
